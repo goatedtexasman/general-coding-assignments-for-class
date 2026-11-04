@@ -1,0 +1,45 @@
+Kayden Conner
+CMPS 2433 Program 3
+
+Number of Test Cases: 3
+
+_______________________________________________________________
+
+Test Case 1 Cipher Text: 
+GUR DHVPX OEBJA SBK WHZCF BIRE GUR YNML QBT NAQ GURA FYRRCF ARKG GB GUR
+TERRA GERR RIRELBAR XARJ GUR FYRRCL QBT JNF ABG ZBIRQ OL GUR SBK
+
+PlainText:
+THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG AND THEN SLEEPS NEXT TO THE
+GREEN TREE EVERYONE KNEW THE SLEEPY DOG WAS NOT MOVED BY THE FOX
+
+Did the decryption method work? (Y/N): Y
+
+The decryption method worked.
+_______________________________________________________________
+
+Test Case 2 Cipher Text: 
+YMJ JSI TK YMJ XJRJXYJW NX MJWJ FSI BJ FWJ WJFID KTW BNSYJW GWJFP
+JAJWD TSJ BNQQ JSOTD YMJ KWJJ YNRJ BNYM KWNJSIX FSI KFRNQD
+
+PlainText:
+THE END OF THE SEMESTER IS HERE AND WE ARE READY FOR WINTER BREAK
+EVERY ONE WILL ENJOY THE FREE TIME WITH FRIENDS AND FAMILY
+
+Did the decryption method work? (Y/N): Y
+
+The decryption method worked.
+_______________________________________________________________
+
+Test Case 3 Cipher Text: 
+QWDX KSD ACG LOJ RWX AOFH ZCQ GXP TLV OWHI MDP BYU
+RQZJ XKS VIW HCAZ YNL TMBQ ZPOW AKUF
+
+PlainText:
+YELF SAL IKO TWR ZEF IWNP HKY OFX BTD WEPQ ULX JGC
+ZYHR FSA DQE PKIH GVT BUJY HXWE ISCN
+
+Did the decryption method work? (Y/N): N
+
+The decryption method did not work.
+_______________________________________________________________

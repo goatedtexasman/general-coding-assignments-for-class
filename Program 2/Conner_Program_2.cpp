@@ -14,11 +14,11 @@ using namespace std;
 // outputFile: output stream to be opened for writing
 void openFiles(ifstream& inputFile, ofstream& outputFile);
 
-// Writes the programmer's name and the column headings to the output file.
+// Writes the programmer's name and the column headings to the output file
 // outputFile: an open output stream
 void printHeading(ofstream& outputFile);
 
-// Returns the nth Padovan number using a loop (no recursion).
+// Returns the nth Padovan number using a loop (no recursion)
 // n: which Padovan number to calculate (n >= 0)
 long long loopPadovan(int n);
 
@@ -27,7 +27,7 @@ long long loopPadovan(int n);
 long long recPadovan(int n);
 
 // Returns the sum of the first N Padovan numbers, P(0) through P(n),
-// using the formula: sum = P(n + 5) - 2.
+// using the formula: sum = P(n + 5) - 2
 // n: the last term to include in the sum (n >= 0)
 long long sumPadovan(int n);
 
@@ -73,8 +73,7 @@ int main() {
 }
 
 
-
-// openFiles: asks the user for both file names and opens the files.
+// openFiles: asks the user for both file names and opens the files
 void openFiles(ifstream& inputFile, ofstream& outputFile) {
     string inputName;               // name of the file to read from
     string outputName;              // name of the file to write to
@@ -103,7 +102,7 @@ void printHeading(ofstream& outputFile) {
 
 
 // loopPadovan: iterative solution. Only the previous three values are needed,
-// so they are kept in a, b, c and slid forward on each pass of the loop.
+// so they are kept in a, b, c and slid forward on each pass of the loop
 
 long long loopPadovan(int n) {
     // base cases: P(0) = P(1) = P(2) = 1
@@ -130,7 +129,7 @@ long long loopPadovan(int n) {
 
 
 // recPadovan: recursive solution, a direct translation of the recurrence.
-// Slow for large n because the same terms are recalculated many times.
+// Slow for large n because the same terms are recalculated many times
 long long recPadovan(int n) {
     // base cases: P(0) = P(1) = P(2) = 1
     if (n <= 2) {
@@ -143,7 +142,7 @@ long long recPadovan(int n) {
 
 
 // sumPadovan: sum of P(0) through P(n) using the formula P(n + 5) - 2.
-// Calls loopPadovan so the large term is found quickly.
+// Calls loopPadovan so the large term is found quickly
 long long sumPadovan(int n) {
     return loopPadovan(n + 5) - 2;
 }
