@@ -98,6 +98,7 @@ class TurnState:
     trainings: list = field(default_factory=list)
     scenario: str = "ura"        # "gm" = Grandmasters
     gm: dict = field(default_factory=lambda: new_gm())
+    outings: list = field(default_factory=list)   # [{"name", "done", "total"}] card outings
 
 
 def new_gm() -> dict:
@@ -226,6 +227,38 @@ def score_recreation(state: TurnState, best_train: float) -> tuple[float, list[s
     return score, notes
 
 
+def score_outing(o: dict, state: TurnState, best_train: float) -> tuple[float, list[str]]:
+    """Recreation with a friend or group support card (an outing). It raises mood
+    like Recreation, gives back some energy, and moves the card's story on; the
+    last outing gives the best reward. Unused outings are lost at the end, so they
+    get more urgent as the career runs out; the best time is when you need energy
+    or mood anyway (instead of a plain Rest or Recreation)."""
+    left = o["total"] - o["done"]
+    idx = MOODS.index(state.mood)
+    typical = max(best_train, 20)
+    score = 0.0
+    if idx < 4:                                       # mood: like Recreation
+        score += mood_step_value(state.turn, typical) * (0.4 + 0.4 * max(0, 3 - idx))
+    score += max(0, 60 - state.energy) * 0.6          # energy: less than a Rest
+    if state.energy < 30:
+        score += 8
+    score += 5 + (8 if left == 1 else 0)              # story progress; the last one pays most
+    turns_left = TOTAL_TURNS - state.turn
+    notes = [f"outing {o['done'] + 1}/{o['total']} with {o['name']}"]
+    if turns_left <= left * 5:
+        score += 12
+        notes.append(f"{left} left, {turns_left} turns to go: don't waste them")
+    if state.turn in SUMMER_CAMP:
+        score -= 8                                    # camp trainings are worth more
+    if state.summer_next and state.energy < 70:
+        score += 8
+        notes.append("summer camp next: go in rested")
+    if gm_fragment_bonus(state):
+        score += 4
+        notes.append("may give a fragment")
+    return score, notes
+
+
 def score_race(state: TurnState) -> tuple[float, list[str]]:
     if not state.race_available:
         return -99, []
@@ -257,6 +290,10 @@ def recommend(state: TurnState) -> list[tuple[str, float, list[str]]]:
     for name, fn in (("Rest", score_rest), ("Recreation", score_recreation)):
         s, n = fn(state, best_train)
         results.append((name, s, n))
+    for o in state.outings:
+        if o["done"] < o["total"]:
+            s, n = score_outing(o, state, best_train)
+            results.append((f"Recreation: {o['name']} outing", s, n))
     s, n = score_race(state)
     if s > -99:
         results.append(("Race (optional)", s, n))

@@ -398,6 +398,16 @@ class MainScreenTests(unittest.TestCase):
         self.assertLess(close[0], 200)                     # Close, not Absorb
         self.assertIsNone(tr.read_insight(Image.open(os.path.join(SCREENS, "menu.png"))))
 
+    def test_recreation_outings(self):
+        import uma_textread as tr
+        items = tr.read_all_text(Image.open(os.path.join(SCREENS, "recreation.png")))
+        self.assertEqual(tr.read_outings(items),
+                         [{"name": "Progenitors and Guides", "done": 3, "total": 4}])
+        st = adv.TurnState(turn=30, distance="medium", energy=45, mood="normal",
+                           stats={s: 400 for s in adv.STATS},
+                           outings=[{"name": "Progenitors and Guides", "done": 3, "total": 4}])
+        self.assertTrue(adv.recommend(st)[0][0].startswith("Recreation: Progenitors"))
+
     def test_not_on_training_screen(self):
         import uma_click
         self.assertIsNone(uma_click.find_main_menu(Image.open(os.path.join(SCREENS, "gm_wit.png"))))

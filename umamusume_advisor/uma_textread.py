@@ -630,3 +630,37 @@ def read_insight(img: Image.Image, items=None) -> dict | None:
         out[col] = lv
     return out if len(out) == 3 else None
 
+
+# ------------------------------------------------------- Recreation (card outings)
+PROGRESS = re.compile(r"(\d+)\s*/\s*(\d+)")
+
+
+def read_outings(items) -> list[dict] | None:
+    """The Recreation window: each support card you can go out with and how far its
+    outings are, e.g. [{"name": "Progenitors and Guides", "done": 3, "total": 4}].
+    None if that window isn't showing."""
+    if not any(_letters(it["t"]) == "recreation" for it in items) or \
+            not any(_letters(it["t"]) == "cancel" for it in items):
+        return None
+    out = []
+    for p in items:
+        if "eventprogress" not in _letters(p["t"]):
+            continue
+        h = p["h"]
+        m = PROGRESS.search(p["t"])
+        if not m:
+            nums = [it for it in items if abs(it["yc"] - p["yc"]) < h and it["x0"] > p["x0"]
+                    and PROGRESS.search(it["t"])]
+            m = PROGRESS.search(nums[0]["t"]) if nums else None
+        if not m:
+            continue
+        # The card's name: the first text on the row just above, at the left.
+        above = [it for it in items if 0.6 * h < p["yc"] - it["yc"] < 3.5 * h
+                 and _letters(it["t"]) not in ("friendshipgauge", "max", "")
+                 and abs(it["x0"] - p["x0"]) < 6 * h]
+        name = min(above, key=lambda it: it["x0"])["t"] if above else "support card"
+        done, total = int(m.group(1)), int(m.group(2))
+        if 0 < total <= 10 and done <= total:
+            out.append({"name": name, "done": done, "total": total})
+    return out
+

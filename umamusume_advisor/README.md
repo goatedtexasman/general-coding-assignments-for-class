@@ -50,7 +50,12 @@ In the window:
      clicks **Training** to open it (once a turn). In Grandmasters it also opens the
      **Tree** first to read the goddesses' Insight Levels, then clicks **Close** (never
      Absorb): once, and again after you absorb Divine Wisdom. Without clicking, just
-     open the Tree yourself and the levels are read from it. The status line says what it's waiting
+     open the Tree yourself and the levels are read from it.
+   - **Card outings**: open Recreation in the game (then Cancel) and it reads each
+     friend/group card's outings ("Group Event Progress 3/4"). They're then ranked as
+     their own option: best when you need energy or mood anyway (instead of a plain
+     Rest or Recreation), and more urgent near the end so none go unused. It never
+     clicks Recreation itself (in summer camp that button rests straight away). The status line says what it's waiting
      for, and `uma_click.log` lists what it did.
 4. Tick the boxes in **This turn** (race available, bad status, ...). For Grandmasters,
    that tab also shows your fragments and has your Insight Levels and goddess to aim for.

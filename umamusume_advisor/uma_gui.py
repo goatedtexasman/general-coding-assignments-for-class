@@ -130,6 +130,7 @@ class App:
         self.clicking = self.auto_click.get()   # plain copy the reader thread can read safely
         self.sess.deck = [d for d in st.get("deck", []) if isinstance(d, dict) and d.get("id")][:6]
         self.sess.sigs = st.get("sigs", {})
+        self.sess.outings = st.get("outings", [])
         self.clicked_turn = None         # turn the trainings were last clicked through
         self.click_tries = 0             # attempts this turn (retried if the mouse was busy)
         self.click_now = False           # "Click through now" pressed
@@ -140,6 +141,7 @@ class App:
         self.tree_opened = False    # we opened the Insight Tree and must close it
         self.tree_tried = None
         self.save_pending = False
+        self.outings_read = bool(st.get("outings"))
         self.shown_unknown = None
         self.thumbs = []
         self.stop = threading.Event()
@@ -549,7 +551,7 @@ class App:
                 "gm_lv": self.sess.gm["lv"], "gm_target": self.sess.gm["target"],
                 "auto_update": self.auto_update.get(), "auto_start": self.auto_start.get(),
                 "auto_click": self.auto_click.get(), "deck": self.sess.deck,
-                "sigs": self.sess.sigs}
+                "sigs": self.sess.sigs, "outings": self.sess.outings}
         try:
             with open(SETTINGS_FILE, "w") as f:
                 json.dump(data, f)
@@ -825,8 +827,7 @@ class App:
             if good:
                 if self.sess.update(good):
                     self.dirty.set()
-                if not good.get("training") and (self.clicking or self.sess.scenario == "gm") \
-                        and time.time() - self.menu_checked > 2.5:
+                if not good.get("training") and time.time() - self.menu_checked > 2.5:
                     self.menu_checked = time.time()
                     self.scan_screen(cfg)
                     settler.reset()
@@ -871,6 +872,17 @@ class App:
             self.save_pending = True
             self.wait_note("Read the Insight Levels: " + ", ".join(
                 f"{adv.GODDESS[c]} {lv[c]}" for c in adv.GODDESS) + ".")
+        outs = tr.read_outings(items)
+        if outs is not None:
+            with self.sess.lock:
+                changed = outs != self.sess.outings
+                self.sess.outings = outs
+            self.outings_read = True
+            if changed:
+                self.save_pending = True
+                self.wait_note("Card outings: " + (", ".join(
+                    f"{o['name']} {o['done']}/{o['total']}" for o in outs) or "none available") + ".")
+            return
         close = uma_click.tree_close_button(items)
         if close and self.clicking and self.tree_opened:
             if uma_click.mouse_still():
@@ -1142,6 +1154,14 @@ class App:
         for n, score, nt in results:
             self.table.insert("", "end", values=(f"{score:.1f}", n, ", ".join(nt)))
         tips = adv.tips(st)
+        outing_cards = [uma_deck.card(d["id"]) for d in self.sess.deck]
+        if any(c and c["ty"] in ("friend", "group") for c in outing_cards) and not self.outings_read:
+            tips.append("Your deck has a friend/group card: open Recreation in the game once "
+                        "(then Cancel) so the app can read its outings and plan them.")
+        for o in st.outings:
+            if o["done"] < o["total"]:
+                tips.append(f"Outings with {o['name']}: {o['done']}/{o['total']} done. Best used "
+                            "when you need energy or mood; don't leave any unused at the end.")
         if st.scenario == "gm" and self.lv_read_held is None:
             tips.append("Open the Tree in the game once so the app can read the goddesses' "
                         "Insight Levels (with clicking on, it opens it by itself).")

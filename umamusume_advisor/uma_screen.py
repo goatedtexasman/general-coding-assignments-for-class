@@ -574,12 +574,15 @@ class Session:
         self.unknown: list = []     # card pictures not linked to a deck card yet
         self.card_reads: dict = {}  # training -> [(signature, bonded, hint)] this turn
         self.card_names: dict = {}  # training -> names of the deck cards on it
+        self.outings: list = []     # card outings from the Recreation window
 
     def update(self, reading: dict) -> bool:
         """Merge a screen reading. Returns True if anything changed."""
         changed = False
         with self.lock:
             turn = reading.get("turn")
+            if turn and self.turn and turn < self.turn - 6:
+                self.outings = []          # an earlier date: a new career started
             if turn and turn != self.turn:
                 self.turn, self.trainings, self.icons = turn, {}, {}
                 self.card_reads, self.card_names = {}, {}
@@ -700,6 +703,7 @@ class Session:
                 trainings=list(self.trainings.values()),
                 scenario=self.scenario,
                 gm={**self.gm, "lv": dict(self.gm["lv"])},
+                outings=[dict(o) for o in self.outings],
             )
 
 
