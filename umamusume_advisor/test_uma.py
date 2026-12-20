@@ -67,6 +67,29 @@ class AdvisorTests(unittest.TestCase):
         ])
         self.assertEqual(adv.recommend(s)[0][0], "Train Speed")
 
+    def test_grandmasters_fragments(self):
+        same = {"speed": 12, "power": 4}
+        s = self.state(scenario="gm", trainings=[
+            adv.Training("speed", dict(same), fail=2, frag="yellow"),
+            adv.Training("power", dict(same), fail=2, frag="red", frag_x2=True),
+        ])
+        s.gm.update(held=3, slots=["red", "blue", "red"])
+        # Equal gains: the doubled fragment wins.
+        self.assertEqual(adv.recommend(s)[0][0], "Train Power")
+        # 7 held: a double only gives 1, so it is worth the same as a single.
+        s.gm.update(held=7, slots=["red"] * 7)
+        self.assertEqual(adv.frag_value("red", 2, s), adv.frag_value("red", 1, s))
+        # 8 held: no more fragments drop.
+        s.gm.update(held=8, slots=["red"] * 8)
+        self.assertEqual(adv.frag_value("red", 1, s), 0)
+        self.assertIn("Darley Arabian", " ".join(adv.tips(s)))
+        # Wisdom colour: 1st vs 5th fragment, by majority.
+        s.gm["slots"] = ["red", "blue", "blue", "yellow", "blue", "blue", "red", "yellow"]
+        self.assertEqual(adv.gm_next(s), "blue")
+        # Fragments are ignored outside Grandmasters.
+        s.scenario = "ura"
+        self.assertNotIn("fragment", " ".join(n for r in adv.recommend(s) for n in r[2]))
+
 
 def _font(size):
     for path in ("C:/Windows/Fonts/arialbd.ttf",
@@ -115,6 +138,24 @@ def fake_screen():
         regions[f"card{i + 1}"] = [x / 600, y / 720, 80 / 600, 96 / 720]
     regions["card3"] = [500 / 600, 340 / 720, 80 / 600, 96 / 720]
 
+    # Grandmasters: fragment icons on the training buttons and the 8 slots.
+    colours = {"red": (225, 50, 60), "blue": (40, 110, 230), "yellow": (245, 200, 30)}
+    icons = [("red", True), ("blue", False), ("yellow", False), (None, False), ("red", False)]
+    for i, (s, (c, x2)) in enumerate(zip(adv.STATS, icons)):
+        x, y = 20 + i * 95, 430
+        if c:
+            d.ellipse((gx + x + 4, gy + y + 8, gx + x + 44, gy + y + 48), fill=colours[c])
+        if x2:
+            d.text((gx + x + 48, gy + y + 14), "x2", font=f, fill=(40, 40, 40))
+        regions[f"gm_icon_{s}"] = [x / 600, y / 720, 85 / 600, 56 / 720]
+    for i in range(8):
+        x, y = 20 + i * 55, 120
+        d.ellipse((gx + x, gy + y, gx + x + 40, gy + y + 40), outline=(200, 200, 200), width=3)
+        if i < 3:
+            d.ellipse((gx + x, gy + y, gx + x + 40, gy + y + 40),
+                      fill=colours[["yellow", "red", "blue"][i]])
+        regions[f"gm_frag{i + 1}"] = [x / 600, y / 720, 40 / 600, 40 / 720]
+
     cfg = {"game": [gx, gy, 600, 720], "regions": regions, "tuning": dict(scr.DEFAULT_TUNING)}
     return img, cfg
 
@@ -144,6 +185,22 @@ class ScreenReadTests(unittest.TestCase):
         self.assertEqual(len(r["cards"]), 2)
         self.assertEqual([c["bonded"] for c in r["cards"]], [True, False])
         self.assertEqual([c["hint"] for c in r["cards"]], [True, False])
+        icons = {s: (v["colour"], v["x2"]) for s, v in r["gm"]["icons"].items()}
+        self.assertEqual(icons, {"speed": ("red", True), "stamina": ("blue", False),
+                                 "power": ("yellow", False), "guts": ("", False),
+                                 "wit": ("red", False)})
+        self.assertEqual(r["gm"]["slots"], ["yellow", "red", "blue"] + [""] * 5)
+
+        sess = scr.Session("medium", "gm")
+        sess.update(r)
+        st = sess.state()
+        self.assertEqual(st.gm["held"], 3)
+        self.assertEqual((st.trainings[0].frag, st.trainings[0].frag_x2), ("red", True))
+        self.assertTrue(scr.gm_command(sess, "l blue 2"))
+        self.assertTrue(scr.gm_command(sess, "a yellow"))
+        self.assertEqual(sess.state().gm["lv"]["blue"], 2)
+        self.assertEqual(adv.gm_target(sess.state()), "yellow")
+        scr.render(sess, clear=False)
 
 
 if __name__ == "__main__":

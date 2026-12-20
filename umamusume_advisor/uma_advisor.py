@@ -78,6 +78,8 @@ class Training:
     cards_building: int = 0      # cards on it whose bond bar is NOT orange yet
     rainbows: int = 0            # cards giving friendship (rainbow) training
     hint: bool = False           # a "!" hint icon on one of the cards
+    frag: str = ""               # Grandmasters: fragment colour on it (red/blue/yellow)
+    frag_x2: bool = False        # Grandmasters: the fragment is doubled ("x2")
 
 
 @dataclass
@@ -92,6 +94,13 @@ class TurnState:
     goal_race_now: bool = False
     summer_next: bool = False    # summer camp starts next turn
     trainings: list = field(default_factory=list)
+    scenario: str = "ura"        # "gm" = Grandmasters
+    gm: dict = field(default_factory=lambda: new_gm())
+
+
+def new_gm() -> dict:
+    """Grandmasters state: fragments held, their colours in order, goddess Insight Levels."""
+    return {"held": 0, "slots": [], "target": "auto", "lv": {"red": 0, "blue": 0, "yellow": 0}}
 
 
 # --------------------------------------------------------------------------- #
@@ -170,6 +179,11 @@ def score_training(t: Training, state: TurnState) -> tuple[float, list[str]]:
         notes.append(f"{t.cards_building} card(s) to bond")
     if t.hint:
         notes.append("hint")
+    if state.scenario == "gm" and t.frag:
+        fv = frag_value(t.frag, 2 if t.frag_x2 else 1, state)
+        score += (1 - p) * fv
+        if fv:
+            notes.append(f"{'2x ' if t.frag_x2 else ''}{t.frag} fragment")
     if t.fail >= 20:
         notes.append(f"RISKY {t.fail:.0f}% fail")
         score -= 10
@@ -187,6 +201,9 @@ def score_rest(state: TurnState, best_train: float) -> tuple[float, list[str]]:
         notes.append("summer camp next: go in full")
     if state.energy < 30:
         score += 15
+    if gm_fragment_bonus(state):
+        score += 4
+        notes.append("may give a fragment")
     return score, notes
 
 
@@ -198,7 +215,11 @@ def score_recreation(state: TurnState, best_train: float) -> tuple[float, list[s
     typical = max(best_train, 20)
     score = mood_step_value(state.turn, typical) * (0.4 + 0.4 * steps_below_good)
     score += max(0, 50 - state.energy) * 0.2   # small energy refund too
-    return score, [f"mood {state.mood}"]
+    notes = [f"mood {state.mood}"]
+    if gm_fragment_bonus(state):
+        score += 4
+        notes.append("may give a fragment")
+    return score, notes
 
 
 def score_race(state: TurnState) -> tuple[float, list[str]]:
@@ -210,7 +231,11 @@ def score_race(state: TurnState) -> tuple[float, list[str]]:
         score -= 10
     if phase(state.turn) == "junior":
         score -= 5   # Junior races give little; build bond instead
-    return score, ["stats + skill pts + fans"]
+    notes = ["stats + skill pts + fans"]
+    if gm_fragment_bonus(state):
+        score += 4
+        notes.append("may give a fragment")
+    return score, notes
 
 
 def recommend(state: TurnState) -> list[tuple[str, float, list[str]]]:
@@ -253,6 +278,92 @@ def tips(state: TurnState) -> list[str]:
         out.append("Energy below 50: failure rates climb fast. Wit training refunds energy.")
     if MOODS.index(state.mood) < 3:
         out.append("Mood below Good: every training gives less. Fix it soon.")
+    if state.scenario == "gm":
+        out += gm_tips(state)
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# Grandmasters (rules from GameTora's Grandmasters guide)
+# --------------------------------------------------------------------------- #
+
+GODDESS = {"red": "Darley Arabian", "blue": "Godolphin Barb", "yellow": "Byerley Turk"}
+GODDESS_TIP = {
+    "red": "+50 energy, mood to Great and stronger facilities for one turn: "
+           "best when energy is low or right before a year-end race",
+    "blue": "a skill hint from every card on the training you pick: "
+            "best on a turn with many cards on one training",
+    "yellow": "every card on the training you pick gives a rainbow: "
+              "best on a turn with many cards on one training",
+}
+
+
+def gm_fragment_bonus(state: TurnState) -> bool:
+    """Rest, recreation and races can also drop a fragment."""
+    return state.scenario == "gm" and int(state.gm.get("held", 0)) < 8
+
+
+def gm_target(state: TurnState) -> str:
+    """Goddess to aim for: your choice, else the lowest Insight Level."""
+    gm = state.gm
+    if gm.get("target", "auto") in GODDESS:
+        return gm["target"]
+    lv = gm.get("lv", {})
+    low = min(int(lv.get(c, 0)) for c in GODDESS)
+    lows = [c for c in GODDESS if int(lv.get(c, 0)) == low]
+    first = (gm.get("slots") or [""])[0]
+    return first if first in lows else lows[0]
+
+
+def gm_next(state: TurnState) -> str | None:
+    """Divine Wisdom colour: the 1st or 5th fragment's colour, whichever you hold more of."""
+    sl = list(state.gm.get("slots") or []) + [""] * 8
+    a, b = sl[0], sl[4]
+    if not a:
+        return None
+    if not b or a == b:
+        return a
+    return a if sl.count(a) >= sl.count(b) else b
+
+
+def frag_value(colour: str, n: int, state: TurnState) -> float:
+    """Worth of picking up n fragments of this colour now."""
+    held = max(0, int(state.gm.get("held", 0)))
+    if held >= 8 or colour not in GODDESS:
+        return 0.0
+    n = min(n, 1 if held >= 7 else n, 8 - held)
+    target = gm_target(state)
+    value = 0.0
+    for k in range(held + 1, held + n + 1):
+        value += 5
+        if k in (1, 5):          # these two slots decide the goddess
+            value += 4 if colour == target else -1.5
+        elif colour == target:
+            value += 1
+    return value
+
+
+def gm_tips(state: TurnState) -> list[str]:
+    out = []
+    held = int(state.gm.get("held", 0))
+    nxt = gm_next(state)
+    if held >= 8:
+        if nxt:
+            out.append(f"Divine Wisdom ready ({GODDESS[nxt]}): absorb it from the Insight Tree. "
+                       f"{GODDESS_TIP[nxt]}.")
+        else:
+            out.append("Divine Wisdom ready: absorb it from the Insight Tree.")
+    else:
+        line = f"{held}/8 fragments."
+        if nxt:
+            line += f" Heading for {GODDESS[nxt]} ({nxt})."
+        out.append(line + f" Aiming for {GODDESS[gm_target(state)]}.")
+    year = {"junior": 1, "classic": 2, "senior": 3}[phase(state.turn)]
+    lv = state.gm.get("lv", {})
+    short = [GODDESS[c] for c in GODDESS if int(lv.get(c, 0)) < year]
+    if short:
+        out.append(f"Year-end race bonus needs Insight Level {year}+: still short on "
+                   + ", ".join(short) + ".")
     return out
 
 
@@ -344,8 +455,31 @@ def read_base_state(last: dict) -> TurnState:
     stats = dict(zip(STATS, nums))
     energy = ask("Energy (0-100)", 100, int)
     mood = ask("Mood (awful/bad/normal/good/great)", "normal", str.lower, MOODS)
-    last.update(distance=distance, turn=turn, stats_line=stats_line)
-    return TurnState(turn=turn, distance=distance, energy=energy, mood=mood, stats=stats)
+    scenario = ask("Scenario (ura/gm = Grandmasters)", last.get("scenario", "ura"),
+                   str.lower, ["ura", "gm"])
+    last.update(distance=distance, turn=turn, stats_line=stats_line, scenario=scenario)
+    state = TurnState(turn=turn, distance=distance, energy=energy, mood=mood, stats=stats,
+                      scenario=scenario)
+    if scenario == "gm":
+        gm = new_gm()
+        gm.update(last.get("gm", {}))
+        line = ask("Fragments held, in order (e.g. 'r b r y'; blank = none)",
+                   " ".join(c[0] for c in gm["slots"]))
+        gm["slots"] = parse_colours(line)[:8]
+        gm["held"] = len(gm["slots"])
+        lv_line = ask("Insight Levels as 'red blue yellow' (e.g. 1 0 2)",
+                      " ".join(str(gm["lv"][c]) for c in GODDESS))
+        nums = [int(x) for x in re.findall(r"\d+", lv_line)][:3] + [0, 0, 0]
+        gm["lv"] = dict(zip(GODDESS, nums))
+        state.gm = gm
+        last["gm"] = gm
+    return state
+
+
+def parse_colours(text: str) -> list[str]:
+    """'r b yellow' -> ['red', 'blue', 'yellow']."""
+    names = {"r": "red", "b": "blue", "y": "yellow"}
+    return [names[w[0]] for w in text.lower().split() if w[0] in names]
 
 
 def read_turn() -> TurnState:
@@ -371,7 +505,12 @@ def read_turn() -> TurnState:
         building = ask("  Cards on it whose bond bar is NOT orange yet", 0, int)
         rainbows = ask("  Rainbow (friendship) cards on it", 0, int)
         hint = yes("  Any '!' hint icon?")
-        state.trainings.append(Training(name, gains, fail, building, rainbows, hint))
+        frag, x2 = "", False
+        if state.scenario == "gm":
+            c = parse_colours(ask("  Fragment colour on it (r/b/y, blank = none)", ""))
+            frag = c[0] if c else ""
+            x2 = bool(frag) and yes("  Doubled (x2)?")
+        state.trainings.append(Training(name, gains, fail, building, rainbows, hint, frag, x2))
     save_last(last)
     return state
 

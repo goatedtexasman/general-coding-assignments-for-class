@@ -13,6 +13,7 @@ Setup (once):
 
 Every career:
     python uma_screen.py watch --distance medium
+    python uma_screen.py watch --distance medium --scenario gm   # Grandmasters
 
 Then in the game, open Training and tap/hold each of the 5 trainings. The
 advice updates as it sees each one. Type commands into the terminal while it
@@ -65,6 +66,14 @@ REGION_HELP = [
     (f"card{i}", f"support card slot {i} on the training screen (portrait + bond bar). "
                  "Press S to skip slots you don't need")
     for i in range(1, CARD_SLOTS + 1)
+] + [
+    (f"gm_icon_{s}", f"GRANDMASTERS ONLY (press S if not): the fragment icon on the top left "
+                     f"of the {s.upper()} training button, with its 'x2' mark if it has one")
+    for s in STATS
+] + [
+    (f"gm_frag{i}", f"GRANDMASTERS ONLY (press S if not): fragment slot {i} of 8 "
+                    "on the middle left of the screen")
+    for i in range(1, 9)
 ]
 
 # Colour thresholds used to read bars and icons. Saved in regions.json, so you
@@ -289,6 +298,51 @@ def read_card(img: Image.Image, tuning: dict) -> dict:
             "colour": round(float(colourful.mean()), 3), "red": round(float(red.mean()), 3)}
 
 
+def fragment_colour(img: Image.Image) -> str:
+    """Grandmasters fragment colour in a crop: 'red', 'blue', 'yellow' or '' for none."""
+    hue, sat, val = _hsv(np.array(img.convert("RGB")))
+    ok = (sat > 0.45) & (val > 0.4)
+    counts = {
+        "red": int((ok & ((hue < 15) | (hue > 340))).sum()),
+        "yellow": int((ok & (hue >= 40) & (hue <= 65)).sum()),
+        "blue": int((ok & (hue >= 190) & (hue <= 250)).sum()),
+    }
+    best = max(counts, key=counts.get)
+    return best if counts[best] / max(1, hue.size) >= 0.08 else ""
+
+
+def drop_colour(img: Image.Image) -> Image.Image:
+    """Paint the coloured fragment white so only the dark 'x2' text is left for OCR."""
+    arr = np.array(img.convert("RGB"))
+    _, sat, val = _hsv(arr)
+    mask = ((sat > 0.3) & (val > 0.3)).reshape(arr.shape[:2])
+    arr[mask] = 255
+    return Image.fromarray(arr)
+
+
+def read_gm(game: Image.Image, reg: dict, raw: dict | None) -> dict:
+    """Fragment icon on each training button, and the 8 fragment slots."""
+    icons = {}
+    for s in STATS:
+        name = f"gm_icon_{s}"
+        if name not in reg:
+            continue
+        box = crop(game, reg[name])
+        col = fragment_colour(box)
+        x2 = bool(col) and "2" in ocr(drop_colour(box))
+        icons[s] = {"colour": col, "x2": x2}
+        if raw is not None:
+            raw[name] = (col + (" x2" if x2 else "")) or "none"
+    slots = []
+    for i in range(1, 9):
+        name = f"gm_frag{i}"
+        if name in reg:
+            slots.append(fragment_colour(crop(game, reg[name])))
+    if raw is not None and slots:
+        raw["gm_frags"] = " ".join(c or "-" for c in slots)
+    return {"icons": icons, "slots": slots}
+
+
 # --------------------------------------------------------------------------- #
 # Reading a whole screen
 # --------------------------------------------------------------------------- #
@@ -329,6 +383,8 @@ def read_screen(game: Image.Image, cfg: dict, raw: dict | None = None) -> dict:
             if info["present"]:
                 out["cards"].append(info)
     out["training"] = infer_training(out["gains"])
+    if any(k.startswith("gm_") for k in reg):
+        out["gm"] = read_gm(game, reg, raw)
     return out
 
 
@@ -441,8 +497,10 @@ def calibrate(image_path: str | None, delay: int) -> None:
 class Session:
     """Remembers what has been read this turn, plus your manual toggles."""
 
-    def __init__(self, distance: str):
+    def __init__(self, distance: str, scenario: str = "ura"):
         self.distance = distance
+        self.scenario = scenario
+        self.gm = adv.new_gm()
         self.turn = None
         self.base = {"energy": 100, "mood": "normal", "stats": {s: 100 for s in STATS}}
         self.trainings: dict = {}
@@ -466,6 +524,17 @@ class Session:
                 if self.base["stats"].get(s) != v:
                     self.base["stats"][s] = v
                     changed = True
+            gm = reading.get("gm") if self.scenario == "gm" else None
+            if gm and gm["slots"]:
+                # Fragments fill the slots in order; stop at the first empty one.
+                held = []
+                for c in gm["slots"]:
+                    if not c:
+                        break
+                    held.append(c)
+                if held != self.gm["slots"]:
+                    self.gm.update(slots=held, held=len(held))
+                    changed = True
             name = reading.get("training")
             if name:
                 t = adv.Training(
@@ -476,9 +545,13 @@ class Session:
                     rainbows=0,   # the gains on screen already include rainbow bonuses
                     hint=any(c["hint"] for c in reading["cards"]),
                 )
+                if gm:
+                    icon = gm["icons"].get(name, {})
+                    t.frag, t.frag_x2 = icon.get("colour", ""), icon.get("x2", False)
                 old = self.trainings.get(name)
-                if old is None or (old.gains, old.fail, old.cards_building, old.hint) != \
-                        (t.gains, t.fail, t.cards_building, t.hint):
+                if old is None or (old.gains, old.fail, old.cards_building, old.hint, old.frag,
+                                   old.frag_x2) != \
+                        (t.gains, t.fail, t.cards_building, t.hint, t.frag, t.frag_x2):
                     self.trainings[name] = t
                     changed = True
         return changed
@@ -494,6 +567,8 @@ class Session:
                 goal_race_now=self.flags["goal"],
                 summer_next=self.flags["summer"],
                 trainings=list(self.trainings.values()),
+                scenario=self.scenario,
+                gm={**self.gm, "lv": dict(self.gm["lv"])},
             )
 
 
@@ -508,6 +583,12 @@ def render(sess: Session, clear: bool = True) -> None:
     print(stats)
     if flags:
         print("Flags on: " + ", ".join(flags))
+    if st.scenario == "gm":
+        gm = st.gm
+        frags = " ".join(c[0].upper() for c in gm["slots"]) or "none"
+        lv = "  ".join(f"{c} {gm['lv'][c]}" for c in adv.GODDESS)
+        print(f"Grandmasters: {gm['held']}/8 fragments [{frags}]  |  Insight {lv}"
+              f"  |  aiming for {adv.GODDESS[adv.gm_target(st)]}")
     seen = [t.name.capitalize() for t in st.trainings]
     missing = [s.capitalize() for s in STATS if s.capitalize() not in seen]
     print(f"Trainings seen: {', '.join(seen) or 'none yet'}"
@@ -521,13 +602,18 @@ def render(sess: Session, clear: bool = True) -> None:
         print("  * " + tip)
     print("\nCommands: c=condition  r=race  g=goal race  s=summer next  "
           "d <dist>  n=new turn  q=quit")
+    if st.scenario == "gm":
+        print("Grandmasters: l <red|blue|yellow> <level>  a <colour|auto>  f <held>")
 
 
 HELP = """Commands (type then Enter):
   c   toggle 'bad status condition'      r   toggle 'optional race available'
   g   toggle 'this is a goal race turn'  s   toggle 'summer camp next turn'
   d long / d mile / ...  change distance n   forget this turn's trainings
-  q   quit"""
+  q   quit
+Grandmasters (watch --scenario gm):
+  l red 2     set a goddess's Insight Level  a yellow / a auto  goddess to aim for
+  f 5         set fragments held by hand (if the slots misread)"""
 
 
 def command_loop(sess: Session, stop: threading.Event) -> None:
@@ -551,15 +637,39 @@ def command_loop(sess: Session, stop: threading.Event) -> None:
                 sess.distance = line[2:].strip()
             elif line == "n":
                 sess.trainings = {}
+            elif sess.scenario == "gm" and gm_command(sess, line):
+                pass
             else:
                 print(HELP)
                 continue
         render(sess)
 
 
-def watch(distance: str, interval: float) -> None:
+def gm_command(sess: Session, line: str) -> bool:
+    """Grandmasters commands typed while watching. Call with sess.lock held."""
+    parts = line.split()
+    colours = {c[0]: c for c in adv.GODDESS}
+    if parts[0] == "l" and len(parts) == 3 and parts[1][:1] in colours and parts[2].isdigit():
+        sess.gm["lv"][colours[parts[1][0]]] = int(parts[2])
+        return True
+    if parts[0] == "a" and len(parts) == 2:
+        if parts[1] == "auto":
+            sess.gm["target"] = "auto"
+            return True
+        if parts[1][:1] in colours:
+            sess.gm["target"] = colours[parts[1][0]]
+            return True
+    if parts[0] == "f" and len(parts) == 2 and parts[1].isdigit():
+        held = min(8, int(parts[1]))
+        sess.gm["held"] = held
+        sess.gm["slots"] = sess.gm["slots"][:held]
+        return True
+    return False
+
+
+def watch(distance: str, interval: float, scenario: str = "ura") -> None:
     cfg = load_config()
-    sess = Session(distance)
+    sess = Session(distance, scenario)
     stop = threading.Event()
     threading.Thread(target=command_loop, args=(sess, stop), daemon=True).start()
     print("Watching the game window... open the Training screen and select each training.")
@@ -580,10 +690,10 @@ def watch(distance: str, interval: float) -> None:
     print("Bye!")
 
 
-def once(image_path: str | None, distance: str) -> None:
+def once(image_path: str | None, distance: str, scenario: str = "ura") -> None:
     cfg = load_config()
     game = load_game_image(image_path, cfg)
-    sess = Session(distance)
+    sess = Session(distance, scenario)
     sess.update(read_screen(game, cfg))
     render(sess, clear=False)
 
@@ -614,6 +724,11 @@ def debug(image_path: str | None) -> None:
     print(f"  cards     {len(reading['cards'])} present, "
           f"{sum(not c['bonded'] for c in reading['cards'])} not orange yet, "
           f"hint={any(c['hint'] for c in reading['cards'])}")
+    if "gm" in reading:
+        icons = reading["gm"]["icons"]
+        print("  gm icons " + ", ".join(f"{s}={v['colour'] or '-'}{' x2' if v['x2'] else ''}"
+                                         for s, v in icons.items()))
+        print("  gm frags " + " ".join(c or "-" for c in reading["gm"]["slots"]))
     print(f"\nCrops saved in {DEBUG_DIR}")
 
 
@@ -626,9 +741,12 @@ def main() -> None:
     w = sub.add_parser("watch", help="read the screen live and keep advising")
     w.add_argument("--distance", default="medium", choices=list(adv.TARGETS))
     w.add_argument("--interval", type=float, default=0.5, help="seconds between reads")
+    w.add_argument("--scenario", default="ura", choices=["ura", "gm"],
+                   help="gm = Grandmasters (reads fragments too)")
     o = sub.add_parser("once", help="read one screen or screenshot and advise")
     o.add_argument("--image")
     o.add_argument("--distance", default="medium", choices=list(adv.TARGETS))
+    o.add_argument("--scenario", default="ura", choices=["ura", "gm"])
     d = sub.add_parser("debug", help="show what each box reads")
     d.add_argument("--image")
     a = p.parse_args()
@@ -636,9 +754,9 @@ def main() -> None:
     if a.cmd == "calibrate":
         calibrate(a.image, a.delay)
     elif a.cmd == "watch":
-        watch(a.distance, a.interval)
+        watch(a.distance, a.interval, a.scenario)
     elif a.cmd == "once":
-        once(a.image, a.distance)
+        once(a.image, a.distance, a.scenario)
     else:
         debug(a.image)
 

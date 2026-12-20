@@ -133,3 +133,24 @@ Insight Level. Type Insight Levels in by hand. The tips explain what each Wisdom
 does, and warn before a year-end race when an Insight Level is below the year
 number. Gains shown on screen already include fragment and crystal bonuses, so
 they are not added again.
+
+**On PC** (`uma_screen.py`): run `calibrate` again and draw the 13 boxes marked
+*GRANDMASTERS ONLY* (they are at the end; press S to skip them if you don't play
+Grandmasters). Then:
+
+```
+python uma_screen.py watch --distance medium --scenario gm
+python uma_screen.py debug          # check what the gm_icon_* and gm_frag* boxes read
+```
+
+While it watches, type these in the terminal:
+
+| Command | What it does |
+|---|---|
+| `l red 2` | set a goddess's Insight Level (`l blue 1`, `l yellow 3`) |
+| `a yellow` / `a auto` | goddess to aim for (auto = lowest Insight Level) |
+| `f 5` | set fragments held by hand if the slots misread |
+
+The typed-in advisor (`uma_advisor.py`) asks for the scenario too. With `gm` it
+asks for the fragments you hold (e.g. `r b r`), your Insight Levels, and the
+fragment colour on each training.
