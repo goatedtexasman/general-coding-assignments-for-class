@@ -583,7 +583,7 @@ class Session:
             if turn and turn != self.turn:
                 self.turn, self.trainings, self.icons = turn, {}, {}
                 self.card_reads, self.card_names = {}, {}
-                self.flags.update(goal=False, race=False)
+                self.flags.update(goal=False, race=False, summer=adv.summer_next(turn))
                 changed = True
             for key in ("energy", "mood"):
                 if reading.get(key) is not None and reading[key] != self.base[key]:

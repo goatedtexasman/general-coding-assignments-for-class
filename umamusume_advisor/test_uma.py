@@ -370,5 +370,25 @@ class ClickTests(unittest.TestCase):
         self.assertIn("didn't get selected", note)
 
 
+class MainScreenTests(unittest.TestCase):
+    """Finding the Training button on the career's main screen, summer camp too."""
+
+    def test_main_screens(self):
+        import uma_click
+        for name in ("menu", "menu_summer"):
+            with self.subTest(screen=name):
+                pt = uma_click.find_main_menu(Image.open(os.path.join(SCREENS, f"{name}.png")))
+                self.assertIsNotNone(pt)
+                self.assertAlmostEqual(pt[0], 223, delta=8)     # the Training button
+                self.assertAlmostEqual(pt[1], 475, delta=8)
+
+    def test_not_on_training_screen(self):
+        import uma_click
+        self.assertIsNone(uma_click.find_main_menu(Image.open(os.path.join(SCREENS, "gm_wit.png"))))
+
+    def test_summer_flag(self):
+        self.assertEqual([t for t in range(1, 73) if adv.summer_next(t)], [36, 60])
+
+
 if __name__ == "__main__":
     unittest.main()

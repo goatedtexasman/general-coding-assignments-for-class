@@ -265,8 +265,21 @@ def recommend(state: TurnState) -> list[tuple[str, float, list[str]]]:
     return results
 
 
+# Summer camp: Classic and Senior year, Early July to Late August (the same for
+# every trainee). Turn 37 = Classic Early Jul.
+SUMMER_CAMP = set(range(37, 41)) | set(range(61, 65))
+
+
+def summer_next(turn: int) -> bool:
+    return turn + 1 in SUMMER_CAMP and turn not in SUMMER_CAMP
+
+
 def tips(state: TurnState) -> list[str]:
     out = []
+    if state.turn in SUMMER_CAMP:
+        left = max(t for t in SUMMER_CAMP if abs(t - state.turn) < 4) - state.turn
+        out.append(f"Summer camp: trainings are stronger; Rest & Recreation is one button. "
+                   f"{left} more camp turn(s) after this one.")
     p = phase(state.turn)
     if p == "junior":
         out.append("Junior year: favor trainings with lots of cards to build bond.")

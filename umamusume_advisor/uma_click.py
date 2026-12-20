@@ -67,22 +67,26 @@ def button_point(cfg: dict, stat: str) -> tuple[int, int] | None:
             round(gy + (lay["button_y"] + .4 * lay["button_h"]) * gh))
 
 
-MENU_WORDS = {"rest", "skills", "races", "recreation", "infirmary"}
+MENU_WORDS = {"rest", "recreation", "skills", "races", "infirmary", "tree"}
 
 
 def find_main_menu(img) -> tuple[float, float] | None:
     """On the career's main screen (Rest, Training, Skills, Infirmary, Recreation,
-    Races), where its Training button is, in the image. None anywhere else."""
+    Races; in summer camp "Rest & Recreation" is one button), where its Training
+    button is, in the image. None anywhere else."""
     import uma_textread as tr
     items = tr.read_all_text(img)
-    words = {tr._letters(it["t"]): it for it in items if it["t"].strip().isalpha()}
-    if "failure" in words or "rest" not in words or len(MENU_WORDS & set(words)) < 3:
+    words = {}
+    for it in items:
+        for w in it["t"].replace("&", " ").split():
+            words.setdefault(tr._letters(w), it)
+    if "failure" in words or "skills" not in words or len(MENU_WORDS & set(words)) < 3:
         return None
-    # The button's label is the word alone, on the same row as Rest and Skills
+    # The button's label is the word alone, on the same row as Skills
     # (not "training." in what the trainee says).
-    rest = words["rest"]
+    row = words["skills"]
     labels = [it for it in items if it["t"].strip().lower() == "training"
-              and abs(it["yc"] - rest["yc"]) < 2 * rest["h"]]
+              and abs(it["yc"] - row["yc"]) < 2 * row["h"]]
     if not labels:
         return None
     t = labels[0]

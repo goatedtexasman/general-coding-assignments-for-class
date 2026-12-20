@@ -1075,6 +1075,9 @@ class App:
         for n, score, nt in results:
             self.table.insert("", "end", values=(f"{score:.1f}", n, ", ".join(nt)))
         self.tips.config(text="\n".join("• " + t for t in adv.tips(st)))
+        for k, v in self.flag_vars.items():          # flags it set by itself (new turn, summer)
+            if v.get() != self.sess.flags[k]:
+                v.set(self.sess.flags[k])
         self.render_links()
         on = [f"{n.capitalize()}: {', '.join(c) or 'no cards'}"
               for n, c in self.sess.card_names.items()]
