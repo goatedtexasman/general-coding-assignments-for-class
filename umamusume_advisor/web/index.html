@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Uma training advisor</title>
-<meta name="claude:search" content="A phone-friendly helper for Umamusume Career mode that ranks each turn's options: the five trainings, rest, recreation, infirmary and races. Add a screen recording or screenshots of the training screen and it reads the stat gains, failure rate, energy, mood and support card bond bars with on-device text recognition, or type the numbers in. Shows the best choice as a ranked bar list on a turf-green header, plus a support card deck builder that recognizes your cards on screen, an event choice picker and a parent (legacy) picker that ranks pairs of parents by their blue, pink, green and white sparks, aptitude needs and affinity.">
+<meta name="claude:search" content="A phone-friendly helper for Umamusume Career mode that ranks each turn's options: the five trainings, rest, recreation, infirmary and races. Add a screen recording or screenshots of the training screen and it reads the stat gains, failure rate, energy, mood and support card bond bars with on-device text recognition, or type the numbers in. Shows the best choice as a ranked bar list on a turf-green header, plus a support card deck builder that recognizes your cards on screen and shows each card event with its best choice, an event choice picker and a parent (legacy) picker that ranks pairs of parents by their blue, pink, green and white sparks, aptitude needs and affinity.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;700;800&display=swap" rel="stylesheet">
@@ -112,6 +112,11 @@ a.jump{color:#fff;font-weight:700}
 .unk .it{display:grid;gap:6px;justify-items:start}
 .unk img{width:72px;height:72px;object-fit:cover;border-radius:10px;background:#0002}
 .cardsline{margin:4px 0 0}
+.dc details{margin:0}.dc summary{min-height:36px;font-size:14px}
+.evl{display:grid;gap:8px;margin:4px 0 0;font-size:14px}
+.evl div{background:var(--bg);border-radius:12px;padding:8px 10px}
+.evl p{margin:2px 0;line-height:1.4}
+.evl p.win{color:var(--pink);font-weight:700}
 @media(max-width:600px){.searchrow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.searchrow input{grid-column:1/-1}}
 .pbest{background:var(--pinksoft);border-radius:22px;padding:18px clamp(14px,3vw,24px);margin-bottom:18px}
 .pbest b.big{display:block;font-size:clamp(24px,5vw,34px);line-height:1.1;font-weight:800}
@@ -219,6 +224,7 @@ button.x{padding:0 14px}
   <div class="wrap">
     <h2>Event choice</h2>
     <p class="lead">Type what each choice gives, like <code>spd 10 energy -10 skill 15 hint 1 mood 1</code>. Uses your stats, energy and mood above.</p>
+    <label style="margin-bottom:12px">Fill from one of your cards' events<select id="evPick"><option value="">Choose a card event…</option></select></label>
     <div class="ev" id="ev"></div>
   </div>
 </section>
@@ -415,6 +421,7 @@ function update(){
   $('tips').innerHTML=tips(S).map(t=>`<li>${t}</li>`).join('');
   $('sampleNote').style.display=S.sample?'':'none';
   renderParentResult();
+  if(CARDS.length)refreshEvents();
   const ev=S.events.map(t=>t.trim()?scoreEvent(parseFx(t),S):null);
   const bi=ev.reduce((b,v,i)=>v!==null&&(b<0||v>ev[b])?i:b,-1);
   ev.forEach((v,i)=>{$('evs'+i).textContent=v===null?'':(i===bi?'Best ':'')+v.toFixed(0);$('evr'+i).classList.toggle('win',i===bi&&ev.filter(x=>x!==null).length>1)});
@@ -676,10 +683,50 @@ function renderDeck(){
       <div class="lb"><label>Limit break (Lv ${lv})<select id="lb${i}" data-k="deck.cards.${i}.lb">${[0,1,2,3,4].map(n=>`<option value="${n}">${n===4?'MLB (4)':n}</option>`).join('')}</select></label></div>
       <small>${fx||'No main effects at this level'}</small>
       <small>Hints: ${esc(c.h.slice(0,5).join(', ')||'none')}${c.h.length>5?'…':''}</small>
-      <small>${linked?`Recognized from ${linked} picture${linked>1?'s':''}`:'Not linked to a picture yet'}</small></div>`}).join('')+
+      <small>${linked?`Recognized from ${linked} picture${linked>1?'s':''}`:'Not linked to a picture yet'}</small>
+      ${c.evs.length?`<details><summary>Events (${c.evs.length})${evEnergy(c)?` · energy +${evEnergy(c)}`:''}</summary><div class="evl">${c.evs.map((ev,k)=>evHtml(ev,k)).join('')}</div></details>`:'<small>No card events</small>'}</div>`}).join('')+
     (D.length<6?`<div class="dc empty">${6-D.length} empty slot${6-D.length>1?'s':''}: search below to add cards</div>`:'');
-  fillForm();
+  fillForm();renderEvPick();
 }
+/* Redraw only the event lists, so "best now" follows energy and mood without rebuilding the deck. */
+function refreshEvents(){
+  deckCards().forEach((d,i)=>{const box=$('deck').children[i]?.querySelector('.evl');if(box)box.innerHTML=d.c.evs.map((ev,k)=>evHtml(ev,k)).join('')});
+}
+/* ---- card events ---- */
+const RLAB={sp:'Speed',st:'Stamina',po:'Power',gu:'Guts',in:'Wit','5s':'All stats',en:'Energy',me:'Max energy',mo:'Mood',bo:'Bond',pt:'Skill pts'};
+const rVal=v=>{const n=(v||'').split('/').map(Number).filter(x=>!isNaN(x));return n.length?n.reduce((a,b)=>a+b)/n.length:0};
+function rText([code,v,ref]){
+  if(code==='sk')return `Hint: ${ref||'a skill'} ${v||''}`.trim();
+  if(code==='sr')return `Random hint: ${ref||'a skill'}`;
+  if(code==='sg')return `Learns ${ref||'a skill'}`;
+  if(code==='se')return 'Status effect';
+  if(code==='he')return 'Cures a status';
+  return `${RLAB[code]||code} ${v||''}`.trim();
+}
+function evFx(rs){
+  const fx={},add=(k,x)=>fx[k]=(fx[k]||0)+x;
+  for(const [code,v] of rs){const x=rVal(v);
+    const m={sp:'speed',st:'stamina',po:'power',gu:'guts',in:'wit',en:'energy',mo:'mood',bo:'bond',pt:'skill'}[code];
+    if(m)add(m,x);else if(code==='5s')STATS.forEach(s=>add(s,x));
+    else if(code==='sk'||code==='sr')add('hint',1);else if(code==='sg')add('hint',2)}
+  return fx;
+}
+const fxText=fx=>[['speed','spd'],['stamina','sta'],['power','pow'],['guts','guts'],['wit','wit'],['energy','energy'],['mood','mood'],['bond','bond'],['skill','skill'],['hint','hint']]
+  .filter(([k])=>fx[k]).map(([k,w])=>`${w} ${Math.round(fx[k])}`).join(' ');
+const evEnergy=c=>Math.round(c.evs.reduce((t,ev)=>t+Math.max(0,...ev.c.map(ch=>evFx(ch.r).energy||0)),0));
+function evHtml(ev,k){
+  const sc=ev.c.map(ch=>scoreEvent(evFx(ch.r),S)),best=ev.c.length>1?sc.indexOf(Math.max(...sc)):-1;
+  return `<div><b>Event ${k+1}</b>${ev.c.map((ch,i)=>`<p class="${i===best?'win':''}">${esc(ch.o)}: ${esc(ch.r.map(rText).join(', ')||'nothing listed')}${i===best?' ← best now':''}</p>`).join('')}</div>`;
+}
+function renderEvPick(){
+  const D=deckCards(),cur=$('evPick').value;
+  $('evPick').innerHTML='<option value="">Choose a card event…</option>'+D.filter(d=>d.c.evs.some(e=>e.c.length>1)).map(d=>
+    `<optgroup label="${esc(d.c.n)}">${d.c.evs.map((e,k)=>e.c.length>1?`<option value="${d.c.id}:${k}">${esc(d.c.n)}: event ${k+1}</option>`:'').join('')}</optgroup>`).join('');
+  $('evPick').value=cur;
+}
+$('evPick').addEventListener('change',()=>{const v=$('evPick').value;if(!v)return;const [id,k]=v.split(':').map(Number);
+  const ev=CARD[id].evs[k];S.events=[0,1,2,3].map(i=>ev.c[i]?fxText(evFx(ev.c[i].r)):'');S.sample=false;fillForm();update();
+  $('ev').scrollIntoView({block:'nearest'})});
 function renderResults(){
   const q=$('cardQ').value.trim().toLowerCase(),ty=$('cardType').value,gl=S.deck.server!=='japan';
   const inDeck=new Set(S.deck.cards.map(d=>d.id));

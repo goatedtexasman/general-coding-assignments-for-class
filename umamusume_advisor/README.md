@@ -107,5 +107,9 @@ cards, it asks which deck card each picture is, then recognizes them by picture 
 then on. With the deck known it spots rainbow trainings by itself, weights bond by
 each card's Friendship Bonus, and names the card that has a hint.
 
+Each deck card also lists its events (Global versions) with every choice's rewards,
+and marks the best choice for your current energy and mood. In **Event choice** you
+can fill the choices straight from one of your cards' events.
+
 The card list comes from GameTora.com. `web/build_cards.py` downloads it into
 `web/data/cards.json`; run it again when new cards come out.
