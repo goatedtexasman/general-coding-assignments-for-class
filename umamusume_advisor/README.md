@@ -4,6 +4,31 @@ A helper for Career mode that ranks every option each turn: the 5 trainings,
 Rest, Recreation, Infirmary and Race. It can **read the game off your screen**
 (`uma_screen.py`), or you can type the numbers in yourself (`uma_advisor.py`).
 
+## Window app (easiest on PC)
+
+Double-click **`Start Uma Advisor.bat`** (Windows) or **`Start Uma Advisor.command`**
+(Mac). The first time, it installs the packages it needs. You need Python from
+[python.org](https://www.python.org/downloads/); on Windows, tick "Add python.exe to PATH"
+when installing.
+
+In the window:
+
+1. Pick your **Distance** and **Scenario**.
+2. **Set up boxes** (once): open the game's Training screen. Choose Yes to screenshot
+   the screen in 5 seconds, or No to use a saved screenshot. Then drag a box over each
+   thing it asks for: Enter accepts a box, S skips one, Esc saves.
+3. **Start**, then tap each training in the game. The green bar shows the best choice;
+   the *Advice* tab ranks every option with reasons and tips.
+4. Tick the boxes in **This turn** (race available, bad status, ...). For Grandmasters,
+   that tab also shows your fragments and has your Insight Levels and goddess to aim for.
+5. **Event choice**: type each choice's effects to see which to pick.
+
+**Check boxes** shows what every box reads right now, if something looks wrong.
+**Read a screenshot…** reads a saved image instead of the live screen. **New turn**
+clears the trainings seen. Your distance, scenario and Insight Levels are remembered.
+
+The terminal commands below still work if you prefer them.
+
 ## Screen reader (no typing)
 
 Works with the game running on your PC (Steam version, or an emulator window).

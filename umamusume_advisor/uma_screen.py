@@ -392,14 +392,19 @@ def read_screen(game: Image.Image, cfg: dict, raw: dict | None = None) -> dict:
 # Calibration window
 # --------------------------------------------------------------------------- #
 
-def calibrate(image_path: str | None, delay: int) -> None:
+def calibrate(image_path: str | None, delay: int, master=None, on_done=None,
+              shot: Image.Image | None = None) -> None:
+    """Draw the boxes. With `master` (the GUI), opens as a child window and calls
+    on_done(saved) when closed instead of running its own main loop."""
     try:
         import tkinter as tk
         from PIL import ImageTk
     except ImportError:
         sys.exit("Calibration needs tkinter (it comes with the python.org installer).")
 
-    if image_path:
+    if shot is not None:
+        shot = shot.convert("RGB")
+    elif image_path:
         shot = Image.open(image_path).convert("RGB")
     else:
         print(f"Switch to the game's TRAINING screen. Screenshot in {delay} s...")
@@ -411,8 +416,8 @@ def calibrate(image_path: str | None, delay: int) -> None:
         with open(CONFIG_FILE) as f:
             old = json.load(f)
 
-    root = tk.Tk()
-    root.title("Umamusume advisor - calibration")
+    root = tk.Toplevel(master) if master is not None else tk.Tk()
+    root.title("Umamusume advisor - set up boxes")
     sw, sh = root.winfo_screenwidth() * 0.92, root.winfo_screenheight() * 0.85
     scale = min(1.0, sw / shot.width, sh / shot.height)
     view = shot.resize((int(shot.width * scale), int(shot.height * scale)))
@@ -475,19 +480,27 @@ def calibrate(image_path: str | None, delay: int) -> None:
             advance()
 
     def finish(_e=None):
-        if "game" in result:
+        saved = "game" in result
+        if saved:
             cfg = {"game": result["game"], "regions": result["regions"],
                    "tuning": old.get("tuning", DEFAULT_TUNING)}
             save_config(cfg)
         root.destroy()
+        if on_done:
+            on_done(saved)
 
     canvas.bind("<ButtonPress-1>", press)
     canvas.bind("<B1-Motion>", drag)
     root.bind("<Return>", accept)
     root.bind("<KeyPress-s>", skip)
     root.bind("<Escape>", finish)
+    root.protocol("WM_DELETE_WINDOW", finish)
+    root.image_ref = photo          # keep the picture alive in a child window
     show()
-    root.mainloop()
+    if master is None:
+        root.mainloop()
+    else:
+        root.focus_force()
 
 
 # --------------------------------------------------------------------------- #
@@ -708,28 +721,33 @@ def load_game_image(image_path: str | None, cfg: dict) -> Image.Image:
 def debug(image_path: str | None) -> None:
     """Print what each box reads and save the crops so you can check them."""
     cfg = load_config()
-    game = load_game_image(image_path, cfg)
+    print(debug_report(load_game_image(image_path, cfg), cfg))
+
+
+def debug_report(game: Image.Image, cfg: dict) -> str:
+    """What each box reads, as text. Also saves every crop to debug_crops/."""
     os.makedirs(DEBUG_DIR, exist_ok=True)
     game.save(os.path.join(DEBUG_DIR, "_game.png"))
     for name, frac in cfg["regions"].items():
         crop(game, frac).save(os.path.join(DEBUG_DIR, f"{name}.png"))
     raw: dict = {}
     reading = read_screen(game, cfg, raw)
-    print("Raw reads per box:")
+    lines = ["Raw reads per box:"]
     for name, val in raw.items():
-        print(f"  {name:12s} {val!r}")
-    print("\nUnderstood as:")
+        lines.append(f"  {name:12s} {val!r}")
+    lines.append("\nUnderstood as:")
     for k in ("turn", "mood", "energy", "stats", "gains", "fail", "training"):
-        print(f"  {k:9s} {reading.get(k)}")
-    print(f"  cards     {len(reading['cards'])} present, "
-          f"{sum(not c['bonded'] for c in reading['cards'])} not orange yet, "
-          f"hint={any(c['hint'] for c in reading['cards'])}")
+        lines.append(f"  {k:9s} {reading.get(k)}")
+    lines.append(f"  cards     {len(reading['cards'])} present, "
+                 f"{sum(not c['bonded'] for c in reading['cards'])} not orange yet, "
+                 f"hint={any(c['hint'] for c in reading['cards'])}")
     if "gm" in reading:
         icons = reading["gm"]["icons"]
-        print("  gm icons " + ", ".join(f"{s}={v['colour'] or '-'}{' x2' if v['x2'] else ''}"
-                                         for s, v in icons.items()))
-        print("  gm frags " + " ".join(c or "-" for c in reading["gm"]["slots"]))
-    print(f"\nCrops saved in {DEBUG_DIR}")
+        lines.append("  gm icons " + ", ".join(
+            f"{s}={v['colour'] or '-'}{' x2' if v['x2'] else ''}" for s, v in icons.items()))
+        lines.append("  gm frags " + " ".join(c or "-" for c in reading["gm"]["slots"]))
+    lines.append(f"\nCrops saved in {DEBUG_DIR}")
+    return "\n".join(lines)
 
 
 def main() -> None:

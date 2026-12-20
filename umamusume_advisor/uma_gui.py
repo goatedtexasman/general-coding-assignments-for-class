@@ -1,0 +1,435 @@
+#!/usr/bin/env python3
+"""
+Umamusume advisor - window app
+==============================
+
+The same screen reader as uma_screen.py, in a window instead of the terminal.
+Start it by double-clicking "Start Uma Advisor.bat" (Windows) or
+"Start Uma Advisor.command" (Mac), or run:
+
+    python uma_gui.py
+
+Buttons:
+  Set up boxes   draw boxes over the game's numbers (do this once)
+  Check boxes    show what every box reads right now
+  Start          read the game screen live and keep advising
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import threading
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+
+try:
+    import uma_screen as scr
+except SystemExit as e:          # uma_screen exits with a message if packages are missing
+    root = tk.Tk()
+    root.withdraw()
+    messagebox.showerror("Umamusume advisor", str(e))
+    sys.exit(1)
+
+import uma_advisor as adv
+from PIL import Image
+
+SETTINGS_FILE = os.path.join(scr.HERE, ".uma_gui.json")
+SCENARIOS = {"Normal (URA and others)": "ura", "Grandmasters": "gm"}
+FRAG_FILL = {"red": "#e0323c", "blue": "#286ee6", "yellow": "#f5c81e"}
+FLAGS = [("condition", "Bad status (Night Owl, Slacker...)"),
+         ("race", "Optional race available"),
+         ("goal", "Goal race this turn"),
+         ("summer", "Summer camp next turn")]
+
+
+def load_settings() -> dict:
+    try:
+        with open(SETTINGS_FILE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+class App:
+    def __init__(self, root: tk.Tk):
+        self.root = root
+        root.title("Umamusume advisor")
+        root.minsize(560, 640)
+        st = load_settings()
+        self.sess = scr.Session(st.get("distance", "medium"), st.get("scenario", "ura"))
+        self.sess.gm["lv"].update(st.get("gm_lv", {}))
+        self.sess.gm["target"] = st.get("gm_target", "auto")
+        self.stop = threading.Event()
+        self.thread: threading.Thread | None = None
+        self.dirty = threading.Event()   # set by the reader thread when advice changed
+        self.message = ""                # status text from the reader thread
+        self.build()
+        self.refresh()
+        self.root.after(250, self.poll)
+        root.protocol("WM_DELETE_WINDOW", self.quit)
+
+    # ------------------------------------------------------------------ layout
+    def build(self):
+        pad = {"padx": 8, "pady": 4}
+        top = ttk.Frame(self.root)
+        top.pack(fill="x", **pad)
+        ttk.Label(top, text="Distance").pack(side="left")
+        self.distance = tk.StringVar(value=self.sess.distance)
+        d = ttk.Combobox(top, textvariable=self.distance, values=list(adv.TARGETS),
+                         width=8, state="readonly")
+        d.pack(side="left", padx=(4, 12))
+        d.bind("<<ComboboxSelected>>", lambda e: self.changed_setting())
+        ttk.Label(top, text="Scenario").pack(side="left")
+        name = next(k for k, v in SCENARIOS.items() if v == self.sess.scenario)
+        self.scenario = tk.StringVar(value=name)
+        s = ttk.Combobox(top, textvariable=self.scenario, values=list(SCENARIOS),
+                         width=22, state="readonly")
+        s.pack(side="left", padx=4)
+        s.bind("<<ComboboxSelected>>", lambda e: self.changed_setting())
+
+        btns = ttk.Frame(self.root)
+        btns.pack(fill="x", **pad)
+        self.start_btn = ttk.Button(btns, text="▶ Start", command=self.toggle)
+        self.start_btn.pack(side="left")
+        ttk.Button(btns, text="Set up boxes", command=self.setup).pack(side="left", padx=4)
+        ttk.Button(btns, text="Check boxes", command=self.check).pack(side="left")
+        ttk.Button(btns, text="Read a screenshot…", command=self.read_file).pack(side="left", padx=4)
+        ttk.Button(btns, text="New turn", command=self.new_turn).pack(side="right")
+
+        self.status = ttk.Label(self.root, foreground="#555", wraplength=540)
+        self.status.pack(fill="x", **pad)
+
+        best = tk.Frame(self.root, bg="#1f7a4d")
+        best.pack(fill="x", padx=8, pady=6)
+        self.best = tk.Label(best, font=("Segoe UI", 20, "bold"), fg="white", bg="#1f7a4d",
+                             anchor="w")
+        self.best.pack(fill="x", padx=10, pady=(8, 0))
+        self.why = tk.Label(best, font=("Segoe UI", 11), fg="#e6fff1", bg="#1f7a4d",
+                            anchor="w", justify="left", wraplength=520)
+        self.why.pack(fill="x", padx=10, pady=(0, 8))
+
+        self.info = ttk.Label(self.root, font=("Segoe UI", 10))
+        self.info.pack(fill="x", **pad)
+
+        nb = ttk.Notebook(self.root)
+        nb.pack(fill="both", expand=True, **pad)
+        advice = ttk.Frame(nb)
+        nb.add(advice, text="Advice")
+        self.table = ttk.Treeview(advice, columns=("score", "option", "notes"),
+                                  show="headings", height=8)
+        for col, w, txt in (("score", 60, "Score"), ("option", 150, "Option"),
+                            ("notes", 320, "Why")):
+            self.table.heading(col, text=txt)
+            self.table.column(col, width=w, anchor="e" if col == "score" else "w")
+        self.table.pack(fill="both", expand=True)
+        self.tips = ttk.Label(advice, wraplength=520, justify="left")
+        self.tips.pack(fill="x", pady=6)
+
+        turn = ttk.Frame(nb)
+        nb.add(turn, text="This turn")
+        self.flag_vars = {}
+        for key, text in FLAGS:
+            v = tk.BooleanVar(value=self.sess.flags[key])
+            ttk.Checkbutton(turn, text=text, variable=v,
+                            command=lambda k=key, v=v: self.set_flag(k, v)).pack(anchor="w", pady=2)
+            self.flag_vars[key] = v
+
+        self.gm_box = ttk.LabelFrame(turn, text="Grandmasters")
+        row = ttk.Frame(self.gm_box)
+        row.pack(fill="x", pady=4)
+        ttk.Label(row, text="Fragments").pack(side="left")
+        self.frags = tk.Canvas(row, width=8 * 26, height=24, highlightthickness=0)
+        self.frags.pack(side="left", padx=6)
+        self.next_label = ttk.Label(row)
+        self.next_label.pack(side="left")
+        row = ttk.Frame(self.gm_box)
+        row.pack(fill="x", pady=4)
+        ttk.Label(row, text="Held (fix by hand if misread)").pack(side="left")
+        self.held = tk.IntVar(value=self.sess.gm["held"])
+        self.spin(row, 8, self.held).pack(side="left", padx=6)
+        row = ttk.Frame(self.gm_box)
+        row.pack(fill="x", pady=4)
+        ttk.Label(row, text="Insight Level:").pack(side="left")
+        self.lv = {}
+        for c in adv.GODDESS:
+            ttk.Label(row, text=f" {c}").pack(side="left")
+            v = tk.IntVar(value=self.sess.gm["lv"][c])
+            self.spin(row, 5, v).pack(side="left")
+            self.lv[c] = v
+        row = ttk.Frame(self.gm_box)
+        row.pack(fill="x", pady=4)
+        ttk.Label(row, text="Aim for goddess").pack(side="left")
+        aims = ["auto (lowest Insight)"] + [f"{c} – {g}" for c, g in adv.GODDESS.items()]
+        cur = self.sess.gm["target"]
+        self.aim = tk.StringVar(value=aims[0] if cur == "auto" else
+                                next(a for a in aims if a.startswith(cur)))
+        a = ttk.Combobox(row, textvariable=self.aim, values=aims, width=26, state="readonly")
+        a.pack(side="left", padx=6)
+        a.bind("<<ComboboxSelected>>", lambda e: self.gm_changed())
+
+        ev = ttk.Frame(nb)
+        nb.add(ev, text="Event choice")
+        ttk.Label(ev, wraplength=520, justify="left",
+                  text="Type each choice's effects, e.g. 'spd 10 energy -10 skill 15 mood 1'. "
+                       "Words: speed stamina power guts wit skill energy mood bond hint."
+                  ).pack(fill="x", pady=4)
+        self.ev_entries = []
+        for i in range(4):
+            row = ttk.Frame(ev)
+            row.pack(fill="x", pady=2)
+            ttk.Label(row, text=f"Choice {i + 1}", width=9).pack(side="left")
+            v = tk.StringVar()
+            v.trace_add("write", lambda *a: self.score_event())
+            ttk.Entry(row, textvariable=v).pack(side="left", fill="x", expand=True)
+            self.ev_entries.append(v)
+        self.ev_result = ttk.Label(ev, font=("Segoe UI", 12, "bold"))
+        self.ev_result.pack(fill="x", pady=8)
+
+    def spin(self, parent, top, var):
+        """A number box that applies on the arrows, on Enter and when you click away."""
+        sb = ttk.Spinbox(parent, from_=0, to=top, width=4, textvariable=var,
+                         command=self.gm_changed)
+        sb.bind("<Return>", lambda e: self.gm_changed())
+        sb.bind("<FocusOut>", lambda e: self.gm_changed())
+        return sb
+
+    # ---------------------------------------------------------------- actions
+    def save_settings(self):
+        data = {"distance": self.sess.distance, "scenario": self.sess.scenario,
+                "gm_lv": self.sess.gm["lv"], "gm_target": self.sess.gm["target"]}
+        try:
+            with open(SETTINGS_FILE, "w") as f:
+                json.dump(data, f)
+        except OSError:
+            pass
+
+    def changed_setting(self):
+        with self.sess.lock:
+            self.sess.distance = self.distance.get()
+            self.sess.scenario = SCENARIOS[self.scenario.get()]
+        self.save_settings()
+        self.refresh()
+
+    def set_flag(self, key, var):
+        with self.sess.lock:
+            self.sess.flags[key] = var.get()
+        self.refresh()
+
+    def gm_changed(self):
+        with self.sess.lock:
+            gm = self.sess.gm
+            for c, v in self.lv.items():
+                try:
+                    gm["lv"][c] = max(0, int(v.get()))
+                except (tk.TclError, ValueError):
+                    pass
+            aim = self.aim.get().split()[0]
+            gm["target"] = aim if aim in adv.GODDESS else "auto"
+            try:
+                held = min(8, max(0, int(self.held.get())))
+            except (tk.TclError, ValueError):
+                held = gm["held"]
+            if held != gm["held"]:
+                gm["held"] = held
+                gm["slots"] = gm["slots"][:held]
+        self.save_settings()
+        self.refresh()
+
+    def new_turn(self):
+        with self.sess.lock:
+            self.sess.trainings = {}
+            self.sess.flags.update(goal=False, race=False)
+        for k in ("goal", "race"):
+            self.flag_vars[k].set(False)
+        self.refresh()
+
+    def config_or_warn(self) -> dict | None:
+        if not os.path.exists(scr.CONFIG_FILE):
+            messagebox.showinfo("Umamusume advisor",
+                                "Set up the boxes first: press 'Set up boxes'.")
+            return None
+        return scr.load_config()
+
+    def toggle(self):
+        if self.thread and self.thread.is_alive():
+            self.stop.set()
+            self.start_btn.config(text="▶ Start")
+            self.set_status("Stopped.")
+            return
+        cfg = self.config_or_warn()
+        if not cfg:
+            return
+        self.stop.clear()
+        self.thread = threading.Thread(target=self.watch, args=(cfg,), daemon=True)
+        self.thread.start()
+        self.start_btn.config(text="■ Stop")
+        self.set_status("Watching the game… open Training and tap each training once.")
+
+    def watch(self, cfg):
+        """Reader thread: same as `uma_screen.py watch`, without the terminal."""
+        previous = None
+        while not self.stop.is_set():
+            try:
+                reading = scr.read_screen(scr.grab_screen(cfg["game"]), cfg)
+            except Exception as e:      # keep the window alive; show the problem
+                self.message = f"Reading failed: {e}"
+                self.dirty.set()
+                self.stop.wait(2)
+                continue
+            key = json.dumps(reading, sort_keys=True)
+            # Only trust a reading once two frames in a row agree.
+            if key == previous and self.sess.update(reading):
+                self.dirty.set()
+            previous = key
+            self.stop.wait(0.5)
+
+    def setup(self):
+        if self.thread and self.thread.is_alive():
+            self.toggle()
+        ans = messagebox.askyesnocancel(
+            "Set up boxes",
+            "Open the game's TRAINING screen first.\n\n"
+            "Yes: take a screenshot of the screen in 5 seconds.\n"
+            "No: pick a saved screenshot instead.")
+        if ans is None:
+            return
+        if ans:
+            self.root.withdraw()
+            self.root.after(5000, self._setup_from_screen)
+        else:
+            path = filedialog.askopenfilename(
+                title="Screenshot of the training screen",
+                filetypes=[("Images", "*.png *.jpg *.jpeg *.bmp"), ("All files", "*.*")])
+            if path:
+                scr.calibrate(None, 0, master=self.root, on_done=self.setup_done,
+                              shot=Image.open(path))
+
+    def _setup_from_screen(self):
+        try:
+            shot = scr.grab_screen()
+        finally:
+            self.root.deiconify()
+        scr.calibrate(None, 0, master=self.root, on_done=self.setup_done, shot=shot)
+
+    def setup_done(self, saved):
+        self.set_status("Boxes saved. Press Start." if saved else "Setup closed without saving.")
+
+    def check(self):
+        cfg = self.config_or_warn()
+        if not cfg:
+            return
+        self.root.withdraw()
+        self.root.after(400, lambda: self._check(cfg))
+
+    def _check(self, cfg, game=None):
+        try:
+            game = game or scr.grab_screen(cfg["game"])
+        finally:
+            self.root.deiconify()
+        self.set_status("Reading every box…")
+        self.root.update_idletasks()
+        self.show_text("What each box reads", scr.debug_report(game, cfg))
+        self.set_status("Done. If a value is wrong, press 'Set up boxes' and draw that box tighter.")
+
+    def read_file(self):
+        cfg = self.config_or_warn()
+        if not cfg:
+            return
+        path = filedialog.askopenfilename(
+            title="Screenshot of a training", filetypes=[("Images", "*.png *.jpg *.jpeg *.bmp"),
+                                                         ("All files", "*.*")])
+        if not path:
+            return
+        game = scr.load_game_image(path, cfg)
+        self.set_status("Reading…")
+        self.root.update_idletasks()
+        self.sess.update(scr.read_screen(game, cfg))
+        self.set_status(f"Read {os.path.basename(path)}.")
+        self.refresh()
+
+    def show_text(self, title, text):
+        w = tk.Toplevel(self.root)
+        w.title(title)
+        t = tk.Text(w, width=80, height=34, font=("Consolas", 10))
+        t.insert("1.0", text)
+        t.config(state="disabled")
+        t.pack(fill="both", expand=True)
+
+    def score_event(self):
+        st = self.sess.state()
+        opts = [(i + 1, v.get().strip()) for i, v in enumerate(self.ev_entries) if v.get().strip()]
+        if not opts:
+            self.ev_result.config(text="")
+            return
+        scored = sorted(((adv.score_event_option(adv.parse_effects(t), st), n, t)
+                         for n, t in opts), reverse=True)
+        lines = [f"Pick choice {scored[0][1]}"] + [f"   {s:6.1f}  choice {n}: {t}"
+                                                   for s, n, t in scored]
+        self.ev_result.config(text="\n".join(lines))
+
+    # ---------------------------------------------------------------- display
+    def set_status(self, text):
+        self.status.config(text=text)
+
+    def poll(self):
+        if self.dirty.is_set():
+            self.dirty.clear()
+            if self.message:
+                self.set_status(self.message)
+                self.message = ""
+            self.refresh()
+        self.root.after(250, self.poll)
+
+    def refresh(self):
+        st = self.sess.state()
+        results = adv.recommend(st)
+        name, _, notes = results[0]
+        self.best.config(text="Best: " + name)
+        self.why.config(text="; ".join(notes) or " ")
+        seen = [t.name.capitalize() for t in st.trainings]
+        missing = [s.capitalize() for s in adv.STATS if s.capitalize() not in seen]
+        stats = "  ".join(f"{s[:3].upper()} {st.stats[s]}" for s in adv.STATS)
+        self.info.config(
+            text=f"Turn {st.turn} ({adv.phase(st.turn).capitalize()})   energy {st.energy}   "
+                 f"mood {st.mood}\n{stats}\nTrainings seen: {', '.join(seen) or 'none yet'}"
+                 + (f"   (still to check: {', '.join(missing)})" if missing else ""))
+        self.table.delete(*self.table.get_children())
+        for n, score, nt in results:
+            self.table.insert("", "end", values=(f"{score:.1f}", n, ", ".join(nt)))
+        self.tips.config(text="\n".join("• " + t for t in adv.tips(st)))
+
+        if st.scenario == "gm":
+            self.gm_box.pack(fill="x", pady=8)
+            self.frags.delete("all")
+            slots = st.gm["slots"]
+            for i in range(8):
+                c = slots[i] if i < len(slots) else ""
+                x = 2 + i * 26
+                self.frags.create_oval(x, 2, x + 20, 22, fill=FRAG_FILL.get(c, ""),
+                                       outline="#999" if not c else FRAG_FILL[c], width=2)
+            nxt = adv.gm_next(st)
+            self.next_label.config(text=f"→ {adv.GODDESS[nxt]}" if nxt else "")
+            if self.held.get() != st.gm["held"]:
+                self.held.set(st.gm["held"])
+        else:
+            self.gm_box.pack_forget()
+
+    def quit(self):
+        self.stop.set()
+        self.root.destroy()
+
+
+def main():
+    root = tk.Tk()
+    try:
+        ttk.Style().theme_use("vista" if sys.platform == "win32" else "clam")
+    except tk.TclError:
+        pass
+    App(root)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
