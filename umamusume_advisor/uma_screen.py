@@ -804,6 +804,36 @@ def reading_key(reading: dict) -> str:
     return json.dumps({**reading, "cards": cards}, sort_keys=True)
 
 
+class Settler:
+    """Decides when a reading can be trusted. Normally two frames in a row must
+    agree. Some screens animate (summer camp's sparkling bonus bubbles, a rainbow
+    ring), so a number can flicker between frames: then if the last 3 frames agree
+    on the screen (date, stats, selected training, failure), each gain is taken as
+    the middle of the 3 values."""
+
+    def __init__(self):
+        self.recent: list = []
+
+    @staticmethod
+    def _core(r):
+        return json.dumps([r.get("turn"), r.get("stats"), r.get("training"), r.get("fail")],
+                          sort_keys=True)
+
+    def add(self, reading: dict) -> dict | None:
+        self.recent = (self.recent + [reading])[-3:]
+        if len(self.recent) >= 2 and reading_key(self.recent[-2]) == reading_key(reading):
+            return reading
+        if len(self.recent) == 3 and len({self._core(r) for r in self.recent}) == 1:
+            out = dict(reading)
+            out["gains"] = {k: sorted(r["gains"].get(k, 0) for r in self.recent)[1]
+                            for k in reading["gains"]}
+            return out
+        return None
+
+    def reset(self):
+        self.recent = []
+
+
 def watch(distance: str, interval: float, scenario: str = "ura") -> None:
     cfg = load_config()
     sess = Session(distance, scenario)
@@ -811,16 +841,15 @@ def watch(distance: str, interval: float, scenario: str = "ura") -> None:
     threading.Thread(target=command_loop, args=(sess, stop), daemon=True).start()
     print("Watching the game window... open the Training screen and select each training.")
     render(sess, clear=False)
-    previous = None
+    settler = Settler()
     try:
         while not stop.is_set():
             reading = read_screen(grab_game(cfg), cfg)
             # Only trust a reading once two frames in a row agree, so frames
             # caught mid-animation are ignored.
-            key = reading_key(reading)
-            if key == previous and sess.update(reading):
+            good = settler.add(reading)
+            if good and sess.update(good):
                 render(sess)
-            previous = key
             stop.wait(interval)
     except KeyboardInterrupt:
         pass

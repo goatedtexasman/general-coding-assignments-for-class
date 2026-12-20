@@ -130,17 +130,20 @@ def check_trainings(cfg, grab, read, feed, stop, seen, log=print, last=None) -> 
     else:
         return "Didn't click: the mouse kept moving."
 
-    def settle(target, tries=10):
-        """Read until two frames in a row agree and `target` is selected."""
-        prev = None
+    def settle(target, tries=12):
+        """Read until the frames agree (see uma_screen.Settler) with `target` selected."""
+        import uma_screen
+        settler = uma_screen.Settler()
         for _ in range(tries):
             if stop.wait(0.35):
                 return None
             r = read(grab(cfg))
-            if r.get("training") == target and prev is not None and \
-                    prev.get("training") == target and prev.get("gains") == r.get("gains"):
-                return r
-            prev = r
+            if r.get("training") != target:
+                settler.reset()
+                continue
+            good = settler.add(r)
+            if good:
+                return good
         return None
 
     def select(stat) -> str | None:

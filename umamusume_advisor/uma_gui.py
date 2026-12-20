@@ -796,7 +796,7 @@ class App:
 
     def watch(self, cfg):
         """Reader thread: same as `uma_screen.py watch`, without the terminal."""
-        previous = None
+        settler = scr.Settler()
         while not self.stop.is_set():
             try:
                 reading = scr.read_screen(scr.grab_game(cfg), cfg)
@@ -805,14 +805,14 @@ class App:
                 self.dirty.set()
                 self.stop.wait(2)
                 continue
-            key = scr.reading_key(reading)
-            # Only trust a reading once two frames in a row agree.
-            if key == previous:
-                if self.sess.update(reading):
+            # Only trust a reading once frames agree (see Settler).
+            good = settler.add(reading)
+            if good:
+                if self.sess.update(good):
                     self.dirty.set()
                 if self.clicking:
-                    self.maybe_click(cfg, reading)
-            previous = key
+                    self.maybe_click(cfg, good)
+                    settler.reset()          # the screen may have changed meanwhile
             self.stop.wait(0.5)
 
     def maybe_click(self, cfg, reading):

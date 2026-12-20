@@ -390,5 +390,21 @@ class MainScreenTests(unittest.TestCase):
         self.assertEqual([t for t in range(1, 73) if adv.summer_next(t)], [36, 60])
 
 
+class SettleTests(unittest.TestCase):
+    def test_flickering_gain(self):
+        base = {"turn": 38, "stats": {"speed": 617}, "training": "wit", "fail": 0, "cards": []}
+        st = scr.Settler()
+        out = None
+        for skill in (35, 40, 35):
+            out = st.add({**base, "gains": {"wit": 22, "skill": skill}})
+        self.assertEqual(out["gains"], {"wit": 22, "skill": 35})
+
+    def test_different_screens_not_trusted(self):
+        st = scr.Settler()
+        st.add({"turn": 38, "stats": {}, "training": "wit", "fail": 0, "gains": {}, "cards": []})
+        self.assertIsNone(st.add({"turn": 38, "stats": {}, "training": "guts", "fail": 0,
+                                  "gains": {}, "cards": []}))
+
+
 if __name__ == "__main__":
     unittest.main()
