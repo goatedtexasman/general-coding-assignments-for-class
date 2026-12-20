@@ -98,3 +98,14 @@ the affinity symbol the game shows (◎ ○ △), grandparents' matching stars, 
 it's borrowed from a friend (only one per run). It picks the pair that fixes weak
 aptitudes with pink sparks first, then stacks blue sparks your distance needs.
 Affinity isn't calculated (that needs the game's hidden data); use the game's symbol.
+
+### Support card deck
+
+The web page's **Your deck** section lets you lock in your 6 support cards (with
+limit breaks) from a searchable list of every card. The first time it reads your
+cards, it asks which deck card each picture is, then recognizes them by picture from
+then on. With the deck known it spots rainbow trainings by itself, weights bond by
+each card's Friendship Bonus, and names the card that has a hint.
+
+The card list comes from GameTora.com. `web/build_cards.py` downloads it into
+`web/data/cards.json`; run it again when new cards come out.

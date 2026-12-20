@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Uma training advisor</title>
-<meta name="claude:search" content="A phone-friendly helper for Umamusume Career mode that ranks each turn's options: the five trainings, rest, recreation, infirmary and races. Add a screen recording or screenshots of the training screen and it reads the stat gains, failure rate, energy, mood and support card bond bars with on-device text recognition, or type the numbers in. Shows the best choice as a ranked bar list on a turf-green header, plus an event choice picker and a parent (legacy) picker that ranks pairs of parents by their blue, pink, green and white sparks, aptitude needs and affinity.">
+<meta name="claude:search" content="A phone-friendly helper for Umamusume Career mode that ranks each turn's options: the five trainings, rest, recreation, infirmary and races. Add a screen recording or screenshots of the training screen and it reads the stat gains, failure rate, energy, mood and support card bond bars with on-device text recognition, or type the numbers in. Shows the best choice as a ranked bar list on a turf-green header, plus a support card deck builder that recognizes your cards on screen, an event choice picker and a parent (legacy) picker that ranks pairs of parents by their blue, pink, green and white sparks, aptitude needs and affinity.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;700;800&display=swap" rel="stylesheet">
@@ -92,6 +92,27 @@ footer{color:var(--soft);font-size:14px}
 .box.cur{border-color:var(--pink);background:#ff4f9a33}
 .box b{position:absolute;left:0;top:-17px;font-size:11px;background:#000a;color:#fff;padding:0 3px;white-space:nowrap;border-radius:3px}
 a.jump{color:#fff;font-weight:700}
+.deck{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px;margin-top:14px}
+.dc{background:var(--card);border-radius:18px;padding:12px 14px;display:grid;gap:6px}
+.dc.empty{color:var(--soft);place-items:center;min-height:56px;border:2px dashed var(--line);background:none}
+.dc .top{display:flex;justify-content:space-between;gap:8px;align-items:start}
+.dc b{font-size:17px;line-height:1.25}
+.dc small,.cardsline{color:var(--soft);font-size:13px;line-height:1.4}
+.tag{display:inline-block;border-radius:999px;padding:1px 9px;font-size:13px;font-weight:700;color:#fff;margin-right:4px}
+.t-speed{background:#2f80ed}.t-stamina{background:#e5484d}.t-power{background:#d9822b}.t-guts{background:#e5548f}.t-wit{background:#1f9d55}.t-friend,.t-group{background:#8a6bd1}
+.dc .lb{display:flex;gap:8px;align-items:end}
+.dc .lb label{flex:1}
+.results{display:grid;gap:6px;margin-top:10px;max-height:340px;overflow:auto}
+.results button{display:flex;justify-content:space-between;gap:8px;text-align:start;background:var(--card);border-radius:14px;padding:8px 12px;font-weight:400;min-height:44px}
+.results button span{min-width:0}
+.searchrow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,9em) minmax(0,8em);gap:8px;margin-top:14px}
+.unk{display:none;margin-top:16px;background:var(--pinksoft);border-radius:18px;padding:14px}
+.unk.show{display:block}
+.unk .list{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:10px}
+.unk .it{display:grid;gap:6px;justify-items:start}
+.unk img{width:72px;height:72px;object-fit:cover;border-radius:10px;background:#0002}
+.cardsline{margin:4px 0 0}
+@media(max-width:600px){.searchrow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.searchrow input{grid-column:1/-1}}
 .pbest{background:var(--pinksoft);border-radius:22px;padding:18px clamp(14px,3vw,24px);margin-bottom:18px}
 .pbest b.big{display:block;font-size:clamp(24px,5vw,34px);line-height:1.1;font-weight:800}
 .pbest ul{margin:8px 0 0;padding-left:1.1em}
@@ -140,6 +161,24 @@ button.x{padding:0 14px}
     <p id="status">Boxes not set up yet.</p>
     <div class="prog" id="prog"><i></i></div>
     <details id="logWrap"><summary>What it read</summary><pre class="readlog" id="log">Nothing read yet.</pre></details>
+  </div>
+</section>
+
+<section class="band" id="deck-sec">
+  <div class="wrap">
+    <h2>Your deck</h2>
+    <p class="lead">Lock in your 6 support cards. After you add a recording or screenshots, tell it once which card is in each picture. From then on it recognizes them, spots rainbow trainings and counts each card's friendship bonus.</p>
+    <div class="deck" id="deck"></div>
+    <div class="searchrow">
+      <input id="cardQ" type="search" placeholder="Search cards, like Kitasan" aria-label="Search support cards" autocomplete="off">
+      <select id="cardType" aria-label="Card type"><option value="">All types</option><option value="speed">Speed</option><option value="stamina">Stamina</option><option value="power">Power</option><option value="guts">Guts</option><option value="wit">Wit</option><option value="friend">Friend</option><option value="group">Group</option></select>
+      <select id="server" data-k="deck.server" aria-label="Game version"><option value="global">Global cards</option><option value="japan">Japan (all)</option></select>
+    </div>
+    <div class="results" id="results"></div>
+    <div class="unk" id="unk"><b>Which cards are these?</b>
+      <div class="cardsline">Pick the deck card for each picture. It remembers them for next time.</div>
+      <div class="list" id="unkList"></div></div>
+    <p class="sample" id="cardSrc">Loading card list…</p>
   </div>
 </section>
 
@@ -263,14 +302,14 @@ const moodStep=(t,typ)=>typ*.1*Math.min(Math.max(1,TOTAL-t),10);
 
 function scoreTraining(name,tr,st){
   const notes=[];
-  const gain=statValue(tr.gains,st),bond=bondValue(+tr.building||0,st.turn);
+  const gain=statValue(tr.gains,st),bond=bondValue(tr.bondWeight??(+tr.building||0),st.turn);
   const hint=tr.hint?6:0,rain=4*(+tr.rainbows||0);
   const en=name==='wit'?(st.energy<70?4:1):0;
   const p=(+tr.fail||0)/100,failCost=15+moodStep(st.turn,25)*.5;
   let s=(1-p)*(gain+bond+hint+rain+en)-p*failCost;
   if(+tr.rainbows)notes.push(tr.rainbows+' rainbow');
   if(+tr.building)notes.push(tr.building+' to bond');
-  if(tr.hint)notes.push('hint');
+  if(tr.hint)notes.push(tr.hintFrom?'hint from '+tr.hintFrom:'hint');
   if(tr.fail>=20){notes.push('risky '+tr.fail+'% fail');s-=10}
   else if(tr.fail>=10)notes.push(tr.fail+'% fail');
   return [s,notes];
@@ -338,6 +377,7 @@ const $=id=>document.getElementById(id);
 $('stats').innerHTML=STATS.map(s=>`<label>${SHORT[s]}<input id="st_${s}" data-k="stats.${s}" type="number" inputmode="numeric"></label>`).join('');
 $('trains').innerHTML=STATS.map(n=>`<div class="tr" id="tr_${n}">
   <h3>${cap(n)}<label><input type="checkbox" id="${n}_on" data-k="trainings.${n}.on">Include</label></h3>
+  <p class="cardsline" id="${n}_cards"></p>
   <div class="gains">${[...STATS,'skill'].map(g=>`<label>${g==='skill'?'Skill':SHORT[g]}<input id="${n}_g_${g}" data-k="trainings.${n}.gains.${g}" type="number" inputmode="numeric"></label>`).join('')}</div>
   <div class="more">
     <label>Fail %<input id="${n}_fail" data-k="trainings.${n}.fail" type="number" inputmode="numeric" min="0" max="100"></label>
@@ -358,13 +398,14 @@ document.addEventListener('input',e=>{const el=e.target,k=el.dataset?.k;if(!k)re
   let v=el.type==='checkbox'?el.checked:el.type==='number'?(el.value===''?0:+el.value):el.value;
   if(k==='turn')v=Math.min(72,Math.max(1,v||1));
   setK(k,v);
+  if(/\.(building|rainbows|hint)$/.test(k)&&k.startsWith('trainings.'))delete S.trainings[k.split('.')[1]].bondWeight,delete S.trainings[k.split('.')[1]].cardsText;
   if(/^trainings\.\w+\.(gains|fail)/.test(k))S.trainings[k.split('.')[1]].on=true,$(k.split('.')[1]+'_on').checked=true;
   S.sample=false;update()});
 $('clearTr').addEventListener('click',()=>{for(const n of STATS)S.trainings[n]=blankTr();S.sample=false;fillForm();update()});
 
 function update(){
   store.set('uma-state',S);
-  for(const n of STATS)$('tr_'+n).classList.toggle('off',!S.trainings[n].on);
+  for(const n of STATS){$('tr_'+n).classList.toggle('off',!S.trainings[n].on);$(n+'_cards').textContent=S.trainings[n].cardsText||''}
   const res=recommend(S),top=res[0];
   $('bestName').textContent=top[0];
   $('bestWhy').textContent=top[2].join(' · ');
@@ -432,7 +473,13 @@ function readCard(c){
   const present=col/n>.12,bonded=present&&org>col/2;
   const th=Math.max(1,Math.floor(h*.35)),top=x.getImageData(0,0,w,th).data;let red=0;
   for(let i=0;i<top.length;i+=4){const [hh,s,v]=hsv(top[i],top[i+1],top[i+2]);if(s>.55&&v>.55&&(hh<12||hh>345))red++}
-  return {present,bonded,hint:present&&red/(top.length/4)>.03};
+  const r={present,bonded,hint:present&&red/(top.length/4)>.03};
+  if(present){const ph=Math.max(2,Math.floor(h*.75)),t=document.createElement('canvas');t.width=12;t.height=12;
+    const tx=t.getContext('2d',{willReadFrequently:true});tx.drawImage(c,0,0,w,ph,0,0,12,12);
+    const d=tx.getImageData(0,0,12,12).data;r.sig=[];for(let i=0;i<d.length;i+=4)r.sig.push(d[i],d[i+1],d[i+2]);
+    const th=document.createElement('canvas');th.width=72;th.height=72;th.getContext('2d').drawImage(c,0,0,w,ph,0,0,72,72);
+    r.thumb=th.toDataURL('image/jpeg',.8)}
+  return r;
 }
 const MONTHS=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
 function parseTurn(t){t=(t||'').toLowerCase();
@@ -540,8 +587,7 @@ $('shots').addEventListener('change',async e=>{
   try{
     setStatus('Loading the text reader. The first time downloads about 10 MB…');prog(0);
     const w=await getWorker((s,p)=>{setStatus('Loading the text reader: '+s+'…');prog(p)});
-    const log=[],seen=new Set();let gotBase=false;
-    for(const n of STATS)S.trainings[n]=blankTr(); /* a new batch is a new turn */
+    const log=[];let gotBase=false;lastReads=[];
     for(let i=0;i<files.length;i++){
       const f=files[i],vid=isVid(f),what=files.length>1?` ${i+1} of ${files.length}`:'';
       setStatus((vid?'Scanning video':'Reading screenshot')+what+'…');prog(i/files.length);
@@ -550,16 +596,15 @@ $('shots').addEventListener('change',async e=>{
         const r=await readShot(w,img,!gotBase);
         if(!gotBase&&(r.training||!vid)){gotBase=true;
           if(r.turn)S.turn=r.turn;if(r.mood)S.mood=r.mood;if(r.energy!=null&&REG.energy)S.energy=r.energy;Object.assign(S.stats,r.stats||{})}
-        if(r.training){const tr=S.trainings[r.training];
-          Object.assign(tr,{on:true,gains:r.gains,fail:r.fail??0,building:r.cards.filter(c=>!c.bonded).length,rainbows:0,hint:r.cards.some(c=>c.hint)});
-          seen.add(cap(r.training))}
+        if(r.training)lastReads.push(r);
         if(r.training||!vid)log.push(`${label}: ${r.training?cap(r.training)+' training':'no training gains found'}\n`+
           Object.entries(r.raw).map(([k,v])=>`  ${k}: ${JSON.stringify(v)}`).join('\n')+
           `\n  cards: ${r.cards.length} found, ${r.cards.filter(c=>!c.bonded).length} not orange, hint ${r.cards.some(c=>c.hint)?'yes':'no'}`);
       }
     }
     if(!log.length)log.push('No frames with training gains were found.');
-    $('log').textContent=log.join('\n\n');S.sample=false;fillForm();update();prog(null);
+    $('log').textContent=log.join('\n\n');S.sample=false;prog(null);
+    const seen=applyReads();
     setStatus(seen.size?`Read ${[...seen].join(', ')}. Check the numbers below, then see the best choice at the top.`:
       'Couldn’t find training gains. Open “What it read” and redo any boxes that look wrong.',!seen.size);
     if(seen.size)$('best').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
@@ -605,6 +650,94 @@ function closeSetup(){$('setup').classList.remove('open');document.body.style.ov
 $('sDone').addEventListener('click',closeSetup);
 addEventListener('keydown',e=>{if(e.key==='Escape'&&$('setup').classList.contains('open'))closeSetup()});
 const ro=new ResizeObserver(()=>{if($('setup').classList.contains('open'))layout()});ro.observe(view);
+
+/* ---------------- support card deck ---------------- */
+let CARDS=[],CARD={},EFF={},lastReads=[];
+const RAR={1:'R',2:'SR',3:'SSR'},LB_BASE={1:20,2:25,3:30},LEVELS=[1,5,10,15,20,25,30,35,40,45,50];
+const cardLevel=(c,lb)=>LB_BASE[c.r]+5*(+lb||0);
+/* GameTora lists each effect at levels 1,5,…,50; -1 means "in between": fill by straight lines. */
+function effVal(c,id,lv){
+  const row=c.e[id];let v=0;
+  if(row){const pts=row.map((x,i)=>[LEVELS[i],x]).filter(p=>p[1]!==-1);
+    if(pts.length&&lv>=pts[0][0]){v=pts.at(-1)[1];
+      for(let i=0;i<pts.length-1;i++)if(lv>=pts[i][0]&&lv<pts[i+1][0]){const [a,x]=pts[i],[b,y]=pts[i+1];v=Math.floor(x+(y-x)*(lv-a)/(b-a));break}}}
+  if(c.u&&lv>=c.u.lv)for(const [t,x] of c.u.e)if(String(t)===String(id))v+=x;
+  return v;
+}
+const typeName=t=>t==='wit'?'Wit':cap(t);
+function deckCards(){return S.deck.cards.map(d=>({...d,c:CARD[d.id]})).filter(d=>d.c)}
+function renderDeck(){
+  const D=deckCards();
+  $('deck').innerHTML=D.map((d,i)=>{const c=d.c,lv=cardLevel(c,d.lb),fx=[[1,'Friendship','%'],[8,'Training','%'],[2,'Mood','%'],[19,'Specialty',''],[18,'Hint rate','%']]
+      .map(([id,l,u])=>[l,effVal(c,id,lv),u]).filter(x=>x[1]).map(([l,v,u])=>`${l} ${v}${u}`).join(' · ');
+    const linked=(S.deck.sigs[c.id]||[]).length;
+    return `<div class="dc"><div class="top"><div><span class="tag t-${c.ty}">${typeName(c.ty)}</span><small>${RAR[c.r]}</small><br><b>${esc(c.n)}</b><br><small>${esc(c.t)}</small></div>
+      <button type="button" class="x" data-rm="${i}" aria-label="Remove ${esc(c.n)}">Remove</button></div>
+      <div class="lb"><label>Limit break (Lv ${lv})<select id="lb${i}" data-k="deck.cards.${i}.lb">${[0,1,2,3,4].map(n=>`<option value="${n}">${n===4?'MLB (4)':n}</option>`).join('')}</select></label></div>
+      <small>${fx||'No main effects at this level'}</small>
+      <small>Hints: ${esc(c.h.slice(0,5).join(', ')||'none')}${c.h.length>5?'…':''}</small>
+      <small>${linked?`Recognized from ${linked} picture${linked>1?'s':''}`:'Not linked to a picture yet'}</small></div>`}).join('')+
+    (D.length<6?`<div class="dc empty">${6-D.length} empty slot${6-D.length>1?'s':''}: search below to add cards</div>`:'');
+  fillForm();
+}
+function renderResults(){
+  const q=$('cardQ').value.trim().toLowerCase(),ty=$('cardType').value,gl=S.deck.server!=='japan';
+  const inDeck=new Set(S.deck.cards.map(d=>d.id));
+  const hits=CARDS.filter(c=>(!gl||c.gl)&&(!ty||c.ty===ty)&&!inDeck.has(c.id)&&(!q||(c.n+' '+c.t).toLowerCase().includes(q))).slice(0,40);
+  $('results').innerHTML=!CARDS.length?'':!q&&!ty?'':hits.length?hits.map(c=>`<button type="button" data-add="${c.id}"><span><b>${esc(c.n)}</b> <small>${esc(c.t)}</small></span><span><span class="tag t-${c.ty}">${typeName(c.ty)}</span><small>${RAR[c.r]}</small></span></button>`).join(''):'<small>No cards match.</small>';
+}
+$('cardQ').addEventListener('input',renderResults);$('cardType').addEventListener('change',renderResults);
+$('server').addEventListener('change',renderResults);
+$('results').addEventListener('click',e=>{const b=e.target.closest('[data-add]');if(!b)return;
+  if(S.deck.cards.length>=6){$('cardSrc').textContent='Your deck already has 6 cards. Remove one first.';return}
+  S.deck.cards.push({id:+b.dataset.add,lb:4});$('cardQ').value='';renderDeck();renderResults();applyReads(true)});
+$('deck').addEventListener('click',e=>{const b=e.target.closest('[data-rm]');if(!b)return;
+  S.deck.cards.splice(+b.dataset.rm,1);renderDeck();renderResults();applyReads(true)});
+$('deck').addEventListener('change',()=>{renderDeck();applyReads(true)});
+
+const sigDist=(a,b)=>{let t=0;for(let i=0;i<a.length;i++)t+=Math.abs(a[i]-b[i]);return t/a.length};
+/* Nearest deck card by picture; null if nothing is close enough. */
+function matchCard(sig){
+  let best=null,bd=28;
+  for(const d of deckCards())for(const s of S.deck.sigs[d.id]||[]){const x=sigDist(sig,s);if(x<bd){bd=x;best=d}}
+  return best;
+}
+/* Turn the last batch of readings into training entries, using the deck to name cards. */
+function applyReads(quiet){
+  if(!lastReads.length){if(!quiet)update();return new Set()}
+  const seen=new Set(),unknown=[];
+  for(const n of STATS)S.trainings[n]=blankTr();
+  for(const r of lastReads){
+    const tr=S.trainings[r.training];let rain=0,build=0,weight=0;const names=[],hintFrom=[];
+    for(const c of r.cards){const m=c.sig?matchCard(c.sig):null;
+      if(!m&&c.sig&&!unknown.some(u=>sigDist(u.sig,c.sig)<20))unknown.push(c);
+      const nm=m?m.c.n:'unknown card';names.push(nm+(c.bonded?' (orange)':''));
+      if(c.hint)hintFrom.push(m?m.c.n:'a card');
+      if(m&&c.bonded&&m.c.ty===r.training)rain++;
+      if(!c.bonded){build++;weight+=m?1+effVal(m.c,1,cardLevel(m.c,m.lb))/100:1}}
+    Object.assign(tr,{on:true,gains:r.gains,fail:r.fail??0,building:build,rainbows:rain,hint:r.cards.some(c=>c.hint),
+      bondWeight:+weight.toFixed(2),hintFrom:hintFrom.join(', '),cardsText:names.length?'Cards: '+names.join(', '):'No cards'});
+    seen.add(cap(r.training))}
+  renderUnknown(unknown);fillForm();update();return seen;
+}
+function renderUnknown(list){
+  const D=deckCards();
+  $('unk').classList.toggle('show',list.length>0&&D.length>0);
+  window.__unk=list;
+  $('unkList').innerHTML=list.map((c,i)=>`<div class="it"><img src="${c.thumb}" alt="Card picture ${i+1}">
+    <select id="unk${i}" aria-label="Which card is picture ${i+1}"><option value="">Choose…</option>${D.map(d=>`<option value="${d.id}">${esc(d.c.n)}</option>`).join('')}<option value="skip">Not in my deck</option></select></div>`).join('');
+}
+$('unkList').addEventListener('change',e=>{const sel=e.target.closest('select');if(!sel||!sel.value||sel.value==='skip')return;
+  const c=window.__unk[+sel.id.slice(3)];(S.deck.sigs[sel.value]=S.deck.sigs[sel.value]||[]).push(c.sig);
+  if(S.deck.sigs[sel.value].length>8)S.deck.sigs[sel.value].shift();
+  renderDeck();applyReads(true)});
+async function loadCards(){
+  try{const r=await fetch('data/cards.json');const d=await r.json();
+    CARDS=d.cards;EFF=d.effects;CARD=Object.fromEntries(CARDS.map(c=>[c.id,c]));
+    $('cardSrc').textContent=`Card data from GameTora.com, saved ${d.saved}. ${CARDS.length} cards.`;
+    renderDeck();renderResults();applyReads(true)}
+  catch(e){$('cardSrc').textContent='Couldn’t load the card list. You can still type numbers in.'}
+}
 
 /* ---------------- parents ---------------- */
 const APT=['G','F','E','D','C','B','A','S'];
@@ -697,10 +830,10 @@ document.addEventListener('input',e=>{if(e.target.dataset?.k?.startsWith('parent
 /* ---------------- start ---------------- */
 function start(d){
   S=d?.S||store.get('uma-state')||sample();
-  const base=sample();S.flags={...base.flags,...S.flags};S.events=S.events||base.events;S.parents=S.parents||sampleParents();
+  const base=sample();S.flags={...base.flags,...S.flags};S.events=S.events||base.events;S.parents=S.parents||sampleParents();S.deck={server:'global',cards:[],sigs:{},...S.deck};
   renderCands();
   for(const n of STATS)S.trainings[n]={...blankTr(),...S.trainings?.[n]};
-  fillForm();update();showRegStatus();
+  fillForm();update();showRegStatus();loadCards();
   window.claude?.hot?.snapshot?.(()=>({S}));
 }
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
