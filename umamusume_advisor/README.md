@@ -40,7 +40,9 @@ In the window:
      one click of yours trains it. It never clicks the training that's already selected
      (that would start it), checks the screen before and after each click, stops if
      anything looks off, and puts your mouse back. The game's terms may not allow tools
-     that click for you, so use it at your own risk.
+     that click for you, so use it at your own risk. Ticking it starts watching;
+     **Click through now** runs it right away. The status line says what it's waiting
+     for, and `uma_click.log` lists what it did.
 4. Tick the boxes in **This turn** (race available, bad status, ...). For Grandmasters,
    that tab also shows your fragments and has your Insight Levels and goddess to aim for.
 5. **Deck**: search and add the 6 support cards you picked for this career (your

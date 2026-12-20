@@ -78,6 +78,16 @@ FLAGS = [("condition", "Bad status (Night Owl, Slacker...)"),
          ("summer", "Summer camp next turn")]
 
 
+def click_log(text: str) -> None:
+    """What the click-through did, in uma_click.log (send it if clicking misbehaves)."""
+    import time
+    try:
+        with open(os.path.join(scr.HERE, "uma_click.log"), "a", encoding="utf-8") as f:
+            f.write(time.strftime("%H:%M:%S ") + text + "\n")
+    except OSError:
+        pass
+
+
 def load_settings() -> dict:
     try:
         with open(SETTINGS_FILE) as f:
@@ -102,6 +112,9 @@ class App:
         self.sess.deck = [d for d in st.get("deck", []) if isinstance(d, dict) and d.get("id")][:6]
         self.sess.sigs = st.get("sigs", {})
         self.clicked_turn = None         # turn the trainings were last clicked through
+        self.click_tries = 0             # attempts this turn (retried if the mouse was busy)
+        self.click_now = False           # "Click through now" pressed
+        self.click_wait_note = ""
         self.shown_unknown = None
         self.thumbs = []
         self.stop = threading.Event()
@@ -151,7 +164,8 @@ class App:
         ttk.Checkbutton(opts, text="Start watching when it opens", variable=self.auto_start,
                         command=self.save_settings).pack(side="left")
         ttk.Checkbutton(opts, text="Click through the trainings for me", variable=self.auto_click,
-                        command=self.click_changed).pack(side="left", padx=12)
+                        command=self.click_changed).pack(side="left", padx=(12, 4))
+        ttk.Button(opts, text="Click through now", command=self.click_through_now).pack(side="left")
 
         foot = ttk.Frame(self.root)
         foot.pack(side="bottom", fill="x", padx=8, pady=(0, 6))
@@ -502,6 +516,20 @@ class App:
                 self.auto_click.set(False)
         self.clicking = self.auto_click.get()
         self.save_settings()
+        if self.clicking and not (self.thread and self.thread.is_alive()):
+            self.toggle()                # clicking happens while watching: start it
+
+    def click_through_now(self):
+        """Click through the trainings once, now (asks the first time, like the tick box)."""
+        if not self.clicking:
+            self.auto_click.set(True)
+            self.click_changed()
+            if not self.clicking:
+                return
+        self.click_now = True
+        if not (self.thread and self.thread.is_alive()):
+            self.toggle()
+        self.set_status("Will click through the trainings as soon as the Training screen is read.")
 
     def changed_setting(self):
         with self.sess.lock:
@@ -642,15 +670,41 @@ class App:
             if key == previous:
                 if self.sess.update(reading):
                     self.dirty.set()
-                if self.clicking and reading.get("training") and \
-                        self.sess.turn and self.sess.turn != self.clicked_turn:
-                    self.click_through(cfg)
+                if self.clicking:
+                    self.maybe_click(cfg, reading)
             previous = key
             self.stop.wait(0.5)
 
-    def click_through(self, cfg):
+    def maybe_click(self, cfg, reading):
+        """Reader thread: click through once per turn. A turn is its date plus your
+        stats (stats change every turn, so a misread date can't block it)."""
+        def wait_note(text):
+            if text != self.click_wait_note:
+                self.click_wait_note = text
+                self.message = text
+                self.dirty.set()
+                click_log(text)
+        if not reading.get("training"):
+            if self.click_now or self.clicked_turn is None:
+                wait_note("Auto-click is waiting for the Training screen (with a training "
+                          "selected, so its Failure bubble shows).")
+            return
+        turn = (self.sess.turn, tuple(sorted(self.sess.base["stats"].items())))
+        if turn != self.clicked_turn:
+            self.clicked_turn, self.click_tries = turn, 0
+        if self.click_tries >= 3 and not self.click_now:
+            return
+        self.click_now = False
+        self.click_tries += 1
+        self.click_wait_note = ""
+        note = self.click_through(cfg)
+        if note.startswith(("Didn't click", "Stopped clicking: the training screen")):
+            self.stop.wait(2)        # a passing reason (mouse in use, screen changing): retry
+        else:
+            self.click_tries = 3     # done for this turn
+
+    def click_through(self, cfg) -> str:
         """Reader thread: select each training once this turn (see uma_click.py)."""
-        self.clicked_turn = self.sess.turn
 
         def say(text):
             self.message = text
@@ -672,6 +726,8 @@ class App:
             note = f"Clicking failed: {e}"
         if note:
             say(note)
+        click_log(note or "stopped")
+        return note or ""
 
     def setup(self):
         if self.thread and self.thread.is_alive():

@@ -5,3 +5,4 @@ __pycache__/
 .uma_gui.json
 .uma_version
 uma_error.log
+uma_click.log
