@@ -31,10 +31,27 @@ In the window:
      a lot, or if reads look wrong).
    - **Draw boxes…** is the old way, drawing a box over each value by hand.
 3. **Start**, then tap each training in the game. The green bar shows the best choice;
-   the *Advice* tab ranks every option with reasons and tips.
+   the *Advice* tab ranks every option with reasons and tips. Leave it running for the
+   whole career: when the date changes it starts the new turn by itself, so there's no
+   need to press Stop and Start each turn. Tick *Start watching when it opens* to skip
+   pressing Start too.
+   - **Click through the trainings for me** (Windows, off by default): each new turn it
+     clicks each training once to read them all, then leaves the best one selected, so
+     one click of yours trains it. It never clicks the training that's already selected
+     (that would start it), checks the screen before and after each click, stops if
+     anything looks off, and puts your mouse back. The game's terms may not allow tools
+     that click for you, so use it at your own risk.
 4. Tick the boxes in **This turn** (race available, bad status, ...). For Grandmasters,
    that tab also shows your fragments and has your Insight Levels and goddess to aim for.
-5. **Event choice**: type each choice's effects to see which to pick.
+5. **Deck**: search and add the 6 support cards you picked for this career (your
+   friend's too) with their limit breaks; they're remembered. Pictures of cards it
+   hasn't met appear under *Which card is this?*: pick the card once and it recognizes
+   that picture from then on. Then it names the cards on each training, counts an orange
+   card on a training of its own type as a rainbow training, and weighs bonding by each
+   card's Friendship Bonus. **Card events** lists every event of your cards with the
+   best choice for your energy, mood and stats right now. Card data comes from
+   GameTora (`web/data/cards.json`, the same list the phone page uses).
+6. **Event choice**: type each choice's effects to see which to pick.
 
 **Check boxes** shows what every box reads right now, if something looks wrong.
 **Read a screenshot…** reads a saved image instead of the live screen. **New turn**

@@ -43,6 +43,7 @@ except ImportError:
     sys.exit("Missing packages. Run:  pip install -r requirements.txt")
 
 import uma_advisor as adv
+import uma_deck
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_FILE = os.path.join(HERE, "regions.json")
@@ -568,6 +569,11 @@ class Session:
         self.icons: dict = {}       # Grandmasters: gem colours seen on each button this turn
         self.flags = {"condition": False, "race": False, "goal": False, "summer": False}
         self.lock = threading.Lock()
+        self.deck: list = []        # [{"id": card id, "lb": limit break}], up to 6
+        self.sigs: dict = {}        # card id -> portrait signatures linked to it
+        self.unknown: list = []     # card pictures not linked to a deck card yet
+        self.card_reads: dict = {}  # training -> [(signature, bonded, hint)] this turn
+        self.card_names: dict = {}  # training -> names of the deck cards on it
 
     def update(self, reading: dict) -> bool:
         """Merge a screen reading. Returns True if anything changed."""
@@ -576,6 +582,7 @@ class Session:
             turn = reading.get("turn")
             if turn and turn != self.turn:
                 self.turn, self.trainings, self.icons = turn, {}, {}
+                self.card_reads, self.card_names = {}, {}
                 self.flags.update(goal=False, race=False)
                 changed = True
             for key in ("energy", "mood"):
@@ -603,19 +610,63 @@ class Session:
                     name=name,
                     gains=reading["gains"],
                     fail=reading["fail"] if reading["fail"] is not None else 0,
-                    cards_building=sum(1 for c in reading["cards"] if not c["bonded"]),
-                    rainbows=0,   # the gains on screen already include rainbow bonuses
-                    hint=any(c["hint"] for c in reading["cards"]),
                 )
+                self.card_reads[name] = [(c.get("sig"), c["bonded"], c["hint"])
+                                         for c in reading["cards"]]
+                self._note_unknown(reading["cards"])
+                self._apply_cards(t)
                 if gm:
                     t.frag, t.frag_x2 = self._fragment_for(name, gm)
                 old = self.trainings.get(name)
-                if old is None or (old.gains, old.fail, old.cards_building, old.hint, old.frag,
-                                   old.frag_x2) != \
-                        (t.gains, t.fail, t.cards_building, t.hint, t.frag, t.frag_x2):
+                if old is None or self._sig(old) != self._sig(t):
                     self.trainings[name] = t
                     changed = True
         return changed
+
+    @staticmethod
+    def _sig(t):
+        return (t.gains, t.fail, t.cards_building, t.rainbows, t.bond_weight, t.hint, t.frag,
+                t.frag_x2)
+
+    def _apply_cards(self, t) -> None:
+        """Cards on a training, named by the deck when their picture is linked.
+        An orange card on a training of its own type gives a rainbow training."""
+        build, rain, weight, names = 0, 0, 0.0, []
+        reads = self.card_reads.get(t.name, [])
+        for sig, bonded, hint in reads:
+            d = uma_deck.match(sig, self.deck, self.sigs) if sig and self.deck else None
+            c = uma_deck.card(d["id"]) if d else None
+            names.append((c["n"] if c else "unknown card") + (" (orange)" if bonded else ""))
+            if bonded and c and c["ty"] == t.name:
+                rain += 1
+            if not bonded:
+                build += 1
+                lv = uma_deck.level(c, d["lb"]) if c else 0
+                weight += 1 + (uma_deck.effect(c, 1, lv) / 100 if c else 0)
+        t.cards_building, t.rainbows = build, rain
+        t.bond_weight = round(weight, 2) if any(n != "unknown card" for n in names) else 0.0
+        t.hint = any(h for _, _, h in reads)
+        self.card_names[t.name] = names
+
+    def _note_unknown(self, cards) -> None:
+        if not self.deck:
+            return
+        for c in cards:
+            sig = c.get("sig")
+            if not sig or uma_deck.match(sig, self.deck, self.sigs):
+                continue
+            if any(uma_deck.distance(sig, u["sig"]) < uma_deck.SAME_PICTURE for u in self.unknown):
+                continue
+            self.unknown.append({"sig": sig, "img": c.get("img")})
+            del self.unknown[:-12]
+
+    def relink(self) -> None:
+        """Deck or linked pictures changed: name the cards again."""
+        with self.lock:
+            self.unknown = [u for u in self.unknown
+                            if not uma_deck.match(u["sig"], self.deck, self.sigs)]
+            for t in self.trainings.values():
+                self._apply_cards(t)
 
     def _fragment_for(self, name: str, gm: dict) -> tuple[str, bool]:
         """Fragment colour and x2 for the selected training. Its own gem is often
@@ -747,6 +798,12 @@ def gm_command(sess: Session, line: str) -> bool:
     return False
 
 
+def reading_key(reading: dict) -> str:
+    """The reading as text, to see whether two frames agree (card pictures left out)."""
+    cards = [{k: v for k, v in c.items() if k not in ("img", "sig")} for c in reading.get("cards", [])]
+    return json.dumps({**reading, "cards": cards}, sort_keys=True)
+
+
 def watch(distance: str, interval: float, scenario: str = "ura") -> None:
     cfg = load_config()
     sess = Session(distance, scenario)
@@ -760,7 +817,7 @@ def watch(distance: str, interval: float, scenario: str = "ura") -> None:
             reading = read_screen(grab_game(cfg), cfg)
             # Only trust a reading once two frames in a row agree, so frames
             # caught mid-animation are ignored.
-            key = json.dumps(reading, sort_keys=True)
+            key = reading_key(reading)
             if key == previous and sess.update(reading):
                 render(sess)
             previous = key

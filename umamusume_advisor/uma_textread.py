@@ -30,6 +30,8 @@ import re
 import statistics
 
 import numpy as np
+
+import uma_deck as deck
 from PIL import Image
 
 import uma_screen as scr
@@ -576,6 +578,11 @@ def read_cards(game: Image.Image, box) -> list[dict]:
         ring = (sat[top:rows[0]] > .5) & (val[top:rows[0]] > .7)
         bins = np.bincount((hue[top:rows[0]][ring] // 60).astype(int) % 6, minlength=6)
         rainbow = ring.sum() > 30 and int((bins > ring.sum() * .05).sum()) >= 5
+        # The round portrait sits on the bar, about as wide as the whole bar.
+        bar = .55 * w
+        d = 1.12 * bar
+        cx, cy = bx0 + x0 + bar / 2, by0 + rows[0] - .55 * d
+        img = game.crop((int(cx - d / 2), int(cy - d / 2), int(cx + d / 2), int(cy + d / 2)))
         cards.append({"present": True, "bonded": bool(bonded or rainbow), "hint": False,
-                      "rainbow": bool(rainbow)})
+                      "rainbow": bool(rainbow), "img": img, "sig": deck.signature(img)})
     return cards

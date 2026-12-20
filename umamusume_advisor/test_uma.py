@@ -9,7 +9,9 @@ the OCR package isn't installed.
 """
 
 import os
+import threading
 import unittest
+from unittest import mock
 
 import uma_advisor as adv
 import uma_screen as scr
@@ -267,6 +269,105 @@ class RealScreenTests(unittest.TestCase):
                                "wit": ("yellow", True)})
         self.assertEqual({t.name: t.cards_building for t in st.trainings},
                          {"speed": 2, "stamina": 1, "power": 0, "guts": 1, "wit": 0})
+
+
+class DeckTests(unittest.TestCase):
+    """The deck names cards by their pictures, and spots rainbow trainings."""
+
+    @classmethod
+    def setUpClass(cls):
+        import uma_textread as tr
+        layout, _ = tr.learn_layout(Image.open(os.path.join(SCREENS, "gm_speed.png")))
+        cls.reads = {n: tr.read_text(Image.open(os.path.join(SCREENS, f"gm_{n}.png")), layout)
+                     for n in REAL}
+
+    def test_card_data(self):
+        import uma_deck
+        self.assertGreater(len(uma_deck.cards()), 100)
+        c = uma_deck.search("", "stamina")[0]
+        self.assertEqual(c["ty"], "stamina")
+        self.assertTrue(uma_deck.summary(c, 4).startswith("Lv"))
+        lines = uma_deck.events_text(next(x for x in uma_deck.cards() if len(x["evs"]) > 1),
+                                     lambda fx: fx.get("energy", 0))
+        self.assertTrue(lines)
+
+    def test_pictures_differ_between_cards(self):
+        import uma_deck
+        sigs = [c["sig"] for r in self.reads.values() for c in r["cards"]]
+        for i, a in enumerate(sigs):
+            for b in sigs[i + 1:]:
+                self.assertGreater(uma_deck.distance(a, b), uma_deck.MATCH_DIST)
+
+    def test_linked_card_gives_rainbow(self):
+        import uma_deck
+        sess = scr.Session("medium", "gm")
+        stamina_card = uma_deck.search("", "stamina")[0]
+        speed_card = uma_deck.search("", "speed")[0]
+        sess.deck = [{"id": stamina_card["id"], "lb": 4}, {"id": speed_card["id"], "lb": 4}]
+        for name in REAL:
+            sess.update(self.reads[name])
+        self.assertEqual(sess.trainings["stamina"].rainbows, 0)
+        self.assertEqual(len(sess.unknown), 6)          # six different pictures, none linked
+        # The orange card on Stamina is a stamina card: link it.
+        orange = next(c for c in self.reads["stamina"]["cards"] if c["bonded"])
+        uma_deck.link(sess.sigs, stamina_card["id"], orange["sig"])
+        sess.relink()
+        self.assertEqual(sess.trainings["stamina"].rainbows, 1)
+        self.assertEqual(len(sess.unknown), 5)
+        self.assertIn(stamina_card["n"] + " (orange)", sess.card_names["stamina"])
+
+
+class ClickTests(unittest.TestCase):
+    """Clicking through the trainings on a fake game made of the five screenshots."""
+
+    def run_clicks(self, start="speed", seen=(), broken=()):
+        import uma_click
+        import uma_textread as tr
+        layout, _ = tr.learn_layout(Image.open(os.path.join(SCREENS, "gm_speed.png")))
+        img = {n: Image.open(os.path.join(SCREENS, f"gm_{n}.png")).convert("RGB") for n in REAL}
+        cfg = {"game": [1000, 100, *img["speed"].size], "layout": layout}
+        screen = {"now": start}
+        clicks, fed = [], []
+
+        def fake_click(x, y):
+            gx, gy, gw, gh = cfg["game"]
+            hit = min(layout["buttons"], key=lambda s: abs(layout["buttons"][s] - (x - gx) / gw))
+            self.assertNotEqual(hit, screen["now"], "clicked the selected training (would train)")
+            clicks.append(hit)
+            if hit not in broken:
+                screen["now"] = hit
+        cache = {}
+
+        def read(g):
+            if g not in cache:
+                cache[g] = tr.read_text(img[g], layout)
+            return cache[g]
+        with mock.patch.object(uma_click, "available", return_value=True), \
+                mock.patch.object(uma_click, "click", fake_click), \
+                mock.patch.object(uma_click, "mouse_still", return_value=True):
+            note = uma_click.check_trainings(
+                cfg, lambda c: screen["now"], read, lambda r: fed.append(r["training"]),
+                threading.Event(), lambda: set(fed) | set(seen) | {start}, lambda t: None,
+                lambda: "speed")
+        return note, clicks, fed, screen["now"]
+
+    def test_clicks_each_then_best(self):
+        note, clicks, fed, now = self.run_clicks("speed")
+        self.assertEqual(clicks, ["stamina", "power", "guts", "wit", "speed"])
+        self.assertEqual(fed, ["stamina", "power", "guts", "wit", "speed"])
+        self.assertEqual(now, "speed")
+        self.assertIn("left Speed selected", note)
+
+    def test_skips_seen_and_never_clicks_selected(self):
+        note, clicks, fed, now = self.run_clicks("power", seen={"stamina"})
+        self.assertEqual(clicks, ["speed", "guts", "wit", "speed"][:len(clicks)])
+        self.assertNotIn("power", clicks)
+        self.assertNotIn("stamina", clicks)
+
+    def test_stops_if_click_does_nothing(self):
+        note, clicks, fed, now = self.run_clicks("speed", broken={"stamina"})
+        self.assertEqual(clicks, ["stamina", "stamina"])
+        self.assertIn("didn't get selected", note)
 
 
 if __name__ == "__main__":

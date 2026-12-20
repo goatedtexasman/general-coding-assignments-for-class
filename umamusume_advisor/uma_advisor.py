@@ -78,6 +78,7 @@ class Training:
     cards_building: int = 0      # cards on it whose bond bar is NOT orange yet
     rainbows: int = 0            # cards giving friendship (rainbow) training
     hint: bool = False           # a "!" hint icon on one of the cards
+    bond_weight: float = 0.0     # cards bonding, weighted by Friendship Bonus (0 = just count)
     frag: str = ""               # Grandmasters: fragment colour on it (red/blue/yellow)
     frag_x2: bool = False        # Grandmasters: the fragment is doubled ("x2")
 
@@ -160,6 +161,8 @@ def score_training(t: Training, state: TurnState) -> tuple[float, list[str]]:
     notes = []
     gain = stat_value(t.gains, state)
     bond = friendship_value(t.cards_building, state.turn)
+    if t.bond_weight:
+        bond = friendship_value(1, state.turn) * t.bond_weight
     hint = 6.0 if t.hint else 0.0
     rainbow = 4.0 * t.rainbows   # gains already include it; small bonus for bond upkeep
     energy = 0.0

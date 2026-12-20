@@ -13,7 +13,10 @@ Buttons:
   Find boxes     find the game's numbers by itself (game on Training, one training tapped)
   Draw boxes…    draw boxes by hand: only the ones it couldn't find, or all of them
   Check boxes    show what every box reads right now
-  Start          read the game screen live and keep advising
+  Start          read the game screen live and keep advising; it starts each
+                 new turn by itself, so leave it running for the whole career
+
+Tabs: Advice, This turn, Deck (your support cards and their events) and Event choice.
 """
 
 from __future__ import annotations
@@ -62,7 +65,9 @@ except SystemExit as e:          # uma_screen exits with a message if packages a
 
 import uma_advisor as adv
 import uma_autosetup as auto
-from PIL import Image
+import uma_click
+import uma_deck
+from PIL import Image, ImageTk
 
 SETTINGS_FILE = os.path.join(scr.HERE, ".uma_gui.json")
 SCENARIOS = {"Normal (URA and others)": "ura", "Grandmasters": "gm"}
@@ -91,6 +96,13 @@ class App:
         self.sess.gm["lv"].update(st.get("gm_lv", {}))
         self.sess.gm["target"] = st.get("gm_target", "auto")
         self.auto_update = tk.BooleanVar(value=st.get("auto_update", True))
+        self.auto_start = tk.BooleanVar(value=st.get("auto_start", False))
+        self.auto_click = tk.BooleanVar(value=st.get("auto_click", False))
+        self.sess.deck = [d for d in st.get("deck", []) if uma_deck.card(d.get("id"))][:6]
+        self.sess.sigs = st.get("sigs", {})
+        self.clicked_turn = None         # turn the trainings were last clicked through
+        self.shown_unknown = None
+        self.thumbs = []
         self.stop = threading.Event()
         self.thread: threading.Thread | None = None
         self.dirty = threading.Event()   # set by the reader thread when advice changed
@@ -100,6 +112,8 @@ class App:
         if UPDATE_NOTE:
             self.set_status(UPDATE_NOTE)
         self.root.after(250, self.poll)
+        if self.auto_start.get() and os.path.exists(scr.CONFIG_FILE):
+            self.root.after(1000, self.toggle)
         root.protocol("WM_DELETE_WINDOW", self.quit)
 
     # ------------------------------------------------------------------ layout
@@ -130,6 +144,13 @@ class App:
         ttk.Button(btns, text="Check boxes", command=self.check).pack(side="left", padx=4)
         ttk.Button(btns, text="Read a screenshot…", command=self.read_file).pack(side="left")
         ttk.Button(btns, text="New turn", command=self.new_turn).pack(side="right")
+
+        opts = ttk.Frame(self.root)
+        opts.pack(fill="x", padx=8)
+        ttk.Checkbutton(opts, text="Start watching when it opens", variable=self.auto_start,
+                        command=self.save_settings).pack(side="left")
+        ttk.Checkbutton(opts, text="Click through the trainings for me", variable=self.auto_click,
+                        command=self.click_changed).pack(side="left", padx=12)
 
         foot = ttk.Frame(self.root)
         foot.pack(side="bottom", fill="x", padx=8, pady=(0, 6))
@@ -210,6 +231,8 @@ class App:
         a.pack(side="left", padx=6)
         a.bind("<<ComboboxSelected>>", lambda e: self.gm_changed())
 
+        self.build_deck(nb)
+
         ev = ttk.Frame(nb)
         nb.add(ev, text="Event choice")
         ttk.Label(ev, wraplength=520, justify="left",
@@ -228,6 +251,180 @@ class App:
         self.ev_result = ttk.Label(ev, font=("Segoe UI", 12, "bold"))
         self.ev_result.pack(fill="x", pady=8)
 
+    def build_deck(self, nb):
+        deck = ttk.Frame(nb)
+        nb.add(deck, text="Deck")
+        self.deck_rows = ttk.Frame(deck)
+        self.deck_rows.pack(fill="x", pady=(4, 2))
+        row = ttk.Frame(deck)
+        row.pack(fill="x", pady=2)
+        ttk.Label(row, text="Add a card:").pack(side="left")
+        self.card_q = tk.StringVar()
+        self.card_q.trace_add("write", lambda *a: self.search_cards())
+        ttk.Entry(row, textvariable=self.card_q, width=22).pack(side="left", padx=4)
+        self.card_type = tk.StringVar(value="any type")
+        t = ttk.Combobox(row, textvariable=self.card_type, state="readonly", width=9,
+                         values=["any type"] + list(uma_deck.TYPE_NAME.values()))
+        t.pack(side="left")
+        t.bind("<<ComboboxSelected>>", lambda e: self.search_cards())
+        self.japan = tk.BooleanVar(value=False)
+        ttk.Checkbutton(row, text="Japan cards too", variable=self.japan,
+                        command=self.search_cards).pack(side="left", padx=4)
+        self.card_list = tk.Listbox(deck, height=4)
+        self.card_list.pack(fill="x", pady=2)
+        self.card_list.bind("<Double-Button-1>", lambda e: self.add_card())
+        self.card_list.bind("<Return>", lambda e: self.add_card())
+        row = ttk.Frame(deck)
+        row.pack(fill="x")
+        ttk.Button(row, text="Add to deck", command=self.add_card).pack(side="left")
+        ttk.Label(row, text=(uma_deck.cards() and "") + uma_deck.source_note,
+                  foreground="#888").pack(side="left", padx=6)
+        self.link_box = ttk.LabelFrame(deck, text="Which card is this? (once per card; "
+                                                   "it remembers the picture)")
+        self.link_inner = ttk.Frame(self.link_box)
+        self.link_inner.pack(fill="x")
+        self.on_tr = ttk.Label(deck, justify="left", wraplength=520)
+        self.on_tr.pack(fill="x", pady=4)
+
+        evs = ttk.Frame(nb)
+        nb.add(evs, text="Card events")
+        self.card_ev = tk.Text(evs, height=14, wrap="word", font=("Segoe UI", 9))
+        sb = ttk.Scrollbar(evs, command=self.card_ev.yview)
+        self.card_ev.config(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        self.card_ev.pack(fill="both", expand=True)
+        self.card_ev.tag_config("best", foreground="#1f7a4d", font=("Segoe UI", 9, "bold"))
+        self.card_ev.tag_config("card", font=("Segoe UI", 10, "bold"))
+        self.render_deck()
+        self.search_cards()
+
+    def render_deck(self):
+        for w in self.deck_rows.winfo_children():
+            w.destroy()
+        if not self.sess.deck:
+            ttk.Label(self.deck_rows, wraplength=520, justify="left",
+                      text="No cards yet. Search below and add the 6 cards you picked for this "
+                           "career (your friend's card too). Optional, but then it names the "
+                           "cards, spots rainbow trainings and shows each card's events.").pack(fill="x")
+        for i, d in enumerate(self.sess.deck):
+            c = uma_deck.card(d["id"])
+            row = ttk.Frame(self.deck_rows)
+            row.pack(fill="x", pady=1)
+            linked = len(self.sess.sigs.get(str(d["id"]), []))
+            ttk.Label(row, text=uma_deck.label(c), width=40).pack(side="left")
+            ttk.Label(row, text="LB").pack(side="left")
+            v = tk.StringVar(value=str(d.get("lb", 4)))
+            cb = ttk.Combobox(row, textvariable=v, values=["0", "1", "2", "3", "4"], width=2,
+                              state="readonly")
+            cb.pack(side="left", padx=2)
+            cb.bind("<<ComboboxSelected>>", lambda e, i=i, v=v: self.set_lb(i, v.get()))
+            ttk.Button(row, text="Remove", width=7,
+                       command=lambda i=i: self.remove_card(i)).pack(side="left", padx=4)
+            ttk.Label(row, text="✓ picture" if linked else "", foreground="#1f7a4d").pack(side="left")
+            ttk.Label(self.deck_rows, text="      " + uma_deck.summary(c, d.get("lb", 4)),
+                      foreground="#666").pack(fill="x")
+        self.render_events()
+
+    def search_cards(self):
+        kind = self.card_type.get().lower()
+        kind = "" if kind == "any type" else kind
+        q = self.card_q.get()
+        self.found = uma_deck.search(q, kind, not self.japan.get(),
+                                     {d["id"] for d in self.sess.deck})[:40] if q or kind else []
+        self.card_list.delete(0, "end")
+        for c in self.found:
+            self.card_list.insert("end", uma_deck.label(c) + (f"  {c['t']}" if c.get("t") else ""))
+
+    def add_card(self):
+        sel = self.card_list.curselection()
+        if not sel and len(self.found) == 1:
+            sel = (0,)
+        if not sel:
+            return
+        if len(self.sess.deck) >= 6:
+            messagebox.showinfo("Deck", "Your deck already has 6 cards. Remove one first.")
+            return
+        self.sess.deck.append({"id": self.found[sel[0]]["id"], "lb": 4})
+        self.card_q.set("")
+        self.deck_changed()
+
+    def remove_card(self, i):
+        del self.sess.deck[i]
+        self.deck_changed()
+
+    def set_lb(self, i, v):
+        self.sess.deck[i]["lb"] = int(v)
+        self.deck_changed()
+
+    def deck_changed(self):
+        self.sess.relink()
+        self.save_settings()
+        self.render_deck()
+        self.search_cards()
+        self.shown_unknown = None
+        self.refresh()
+
+    def link_picture(self, k, var):
+        name = var.get()
+        u = self.sess.unknown[k] if k < len(self.sess.unknown) else None
+        if not u or not name:
+            return
+        if name == "Not in my deck":
+            u["skip"] = True
+        else:
+            d = next(d for d in self.sess.deck if uma_deck.card(d["id"])["n"] == name)
+            uma_deck.link(self.sess.sigs, d["id"], u["sig"])
+        self.sess.unknown = [x for x in self.sess.unknown if not x.get("skip")]
+        self.deck_changed()
+
+    def render_links(self):
+        todo = [u for u in self.sess.unknown if not u.get("skip")] if self.sess.deck else []
+        key = [id(u) for u in todo]
+        if key == self.shown_unknown:
+            return
+        self.shown_unknown = key
+        for w in self.link_inner.winfo_children():
+            w.destroy()
+        self.thumbs = []
+        if not todo:
+            self.link_box.pack_forget()
+            return
+        self.link_box.pack(fill="x", pady=4, before=self.on_tr)
+        names = [uma_deck.card(d["id"])["n"] for d in self.sess.deck] + ["Not in my deck"]
+        for i, u in enumerate(todo[:6]):
+            cell = ttk.Frame(self.link_inner)
+            cell.grid(row=i // 4, column=i % 4, padx=3, pady=3)
+            if u.get("img") is not None:
+                ph = ImageTk.PhotoImage(u["img"].resize((56, 56)))
+                self.thumbs.append(ph)
+                ttk.Label(cell, image=ph).pack()
+            v = tk.StringVar()
+            cb = ttk.Combobox(cell, textvariable=v, values=names, width=12, state="readonly")
+            cb.pack()
+            cb.bind("<<ComboboxSelected>>",
+                    lambda e, k=self.sess.unknown.index(u), v=v: self.link_picture(k, v))
+
+    def render_events(self):
+        st = self.sess.state()
+        key = (st.turn, st.energy, st.mood, sorted(st.stats.items()), json.dumps(self.sess.deck))
+        if key == getattr(self, "events_key", None):
+            return                       # unchanged: keep where you scrolled to
+        self.events_key = key
+        t = self.card_ev
+        t.config(state="normal")
+        t.delete("1.0", "end")
+        if not self.sess.deck:
+            t.insert("end", "Add your cards on the Deck tab to see their events here, "
+                            "with the best choice for your energy, mood and stats right now.")
+        for d in self.sess.deck:
+            c = uma_deck.card(d["id"])
+            t.insert("end", uma_deck.label(c) + "\n", "card")
+            lines = uma_deck.events_text(c, lambda fx: adv.score_event_option(fx, st))
+            for ln in lines or ["  No card events listed."]:
+                t.insert("end", ln + "\n", "best" if "best now" in ln else ())
+            t.insert("end", "\n")
+        t.config(state="disabled")
+
     def spin(self, parent, top, var):
         """A number box that applies on the arrows, on Enter and when you click away."""
         sb = ttk.Spinbox(parent, from_=0, to=top, width=4, textvariable=var,
@@ -240,12 +437,33 @@ class App:
     def save_settings(self):
         data = {"distance": self.sess.distance, "scenario": self.sess.scenario,
                 "gm_lv": self.sess.gm["lv"], "gm_target": self.sess.gm["target"],
-                "auto_update": self.auto_update.get()}
+                "auto_update": self.auto_update.get(), "auto_start": self.auto_start.get(),
+                "auto_click": self.auto_click.get(), "deck": self.sess.deck,
+                "sigs": self.sess.sigs}
         try:
             with open(SETTINGS_FILE, "w") as f:
                 json.dump(data, f)
         except OSError:
             pass
+
+    def click_changed(self):
+        if self.auto_click.get():
+            if not uma_click.available():
+                messagebox.showinfo("Click through the trainings",
+                                    "This works on Windows only.")
+                self.auto_click.set(False)
+                return
+            ok = messagebox.askokcancel(
+                "Click through the trainings",
+                "Each new turn, it will click each training once so it can read them all, "
+                "then leave the best one selected. It never clicks the training that is "
+                "already selected, so it won't start a training; you still click to train.\n\n"
+                "It moves your mouse for a moment, so don't use the mouse while it says "
+                "'Clicking…'.\n\nThe game's terms may not allow tools that click for you. "
+                "Use it at your own risk. Turn it on?")
+            if not ok:
+                self.auto_click.set(False)
+        self.save_settings()
 
     def changed_setting(self):
         with self.sess.lock:
@@ -381,12 +599,41 @@ class App:
                 self.dirty.set()
                 self.stop.wait(2)
                 continue
-            key = json.dumps(reading, sort_keys=True)
+            key = scr.reading_key(reading)
             # Only trust a reading once two frames in a row agree.
-            if key == previous and self.sess.update(reading):
-                self.dirty.set()
+            if key == previous:
+                if self.sess.update(reading):
+                    self.dirty.set()
+                if self.auto_click.get() and reading.get("training") and \
+                        self.sess.turn and self.sess.turn != self.clicked_turn:
+                    self.click_through(cfg)
             previous = key
             self.stop.wait(0.5)
+
+    def click_through(self, cfg):
+        """Reader thread: select each training once this turn (see uma_click.py)."""
+        self.clicked_turn = self.sess.turn
+
+        def say(text):
+            self.message = text
+            self.dirty.set()
+
+        def feed(r):
+            if self.sess.update(r):
+                self.dirty.set()
+
+        def best():
+            name = adv.recommend(self.sess.state())[0][0]
+            return name.split()[-1].lower() if name.startswith("Train") else None
+
+        try:
+            note = uma_click.check_trainings(
+                cfg, scr.grab_game, lambda g: scr.read_screen(g, cfg), feed, self.stop,
+                lambda: {t for t in self.sess.trainings}, say, best)
+        except Exception as e:
+            note = f"Clicking failed: {e}"
+        if note:
+            say(note)
 
     def setup(self):
         if self.thread and self.thread.is_alive():
@@ -560,6 +807,11 @@ class App:
         for n, score, nt in results:
             self.table.insert("", "end", values=(f"{score:.1f}", n, ", ".join(nt)))
         self.tips.config(text="\n".join("• " + t for t in adv.tips(st)))
+        self.render_links()
+        on = [f"{n.capitalize()}: {', '.join(c) or 'no cards'}"
+              for n, c in self.sess.card_names.items()]
+        self.on_tr.config(text=("Cards on each training this turn:\n" + "\n".join(on)) if on else "")
+        self.render_events()
 
         if st.scenario == "gm":
             self.gm_box.pack(fill="x", pady=8)
