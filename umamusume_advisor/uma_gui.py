@@ -20,10 +20,37 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
+
+import uma_update
+
+
+def startup_update() -> str:
+    """Before loading anything else: fetch the newest version from GitHub and, if
+    files changed, restart into it. Runs first so a newer version can always fix
+    an older one. Returns a note for the status bar."""
+    if "UMA_JUST_UPDATED" in os.environ:          # we're the restarted copy
+        return os.environ["UMA_JUST_UPDATED"]
+    try:
+        with open(os.path.join(uma_update.HERE, ".uma_gui.json")) as f:
+            if not json.load(f).get("auto_update", True):
+                return ""
+    except (OSError, ValueError):
+        pass
+    res = uma_update.update(timeout=4)
+    if res["status"] == "updated":
+        env = dict(os.environ, UMA_JUST_UPDATED=res["message"])
+        subprocess.Popen([sys.executable, os.path.abspath(__file__)] + sys.argv[1:],
+                         cwd=uma_update.HERE, env=env)
+        sys.exit(0)
+    return res["message"] if res["status"] == "failed" else ""
+
+
+UPDATE_NOTE = startup_update() if __name__ == "__main__" else ""
 
 try:
     import uma_screen as scr
@@ -63,12 +90,15 @@ class App:
         self.sess = scr.Session(st.get("distance", "medium"), st.get("scenario", "ura"))
         self.sess.gm["lv"].update(st.get("gm_lv", {}))
         self.sess.gm["target"] = st.get("gm_target", "auto")
+        self.auto_update = tk.BooleanVar(value=st.get("auto_update", True))
         self.stop = threading.Event()
         self.thread: threading.Thread | None = None
         self.dirty = threading.Event()   # set by the reader thread when advice changed
         self.message = ""                # status text from the reader thread
         self.build()
         self.refresh()
+        if UPDATE_NOTE:
+            self.set_status(UPDATE_NOTE)
         self.root.after(250, self.poll)
         root.protocol("WM_DELETE_WINDOW", self.quit)
 
@@ -100,6 +130,14 @@ class App:
         ttk.Button(btns, text="Check boxes", command=self.check).pack(side="left", padx=4)
         ttk.Button(btns, text="Read a screenshot…", command=self.read_file).pack(side="left")
         ttk.Button(btns, text="New turn", command=self.new_turn).pack(side="right")
+
+        foot = ttk.Frame(self.root)
+        foot.pack(side="bottom", fill="x", padx=8, pady=(0, 6))
+        ttk.Checkbutton(foot, text="Update automatically when it opens", variable=self.auto_update,
+                        command=self.save_settings).pack(side="left")
+        ttk.Button(foot, text="Check for updates", command=self.check_updates).pack(side="right")
+        ver = uma_update.installed_version()
+        ttk.Label(foot, text=f"version {ver[:7]}" if ver else "", foreground="#888").pack(side="right", padx=6)
 
         self.status = ttk.Label(self.root, foreground="#555", wraplength=540)
         self.status.pack(fill="x", **pad)
@@ -201,7 +239,8 @@ class App:
     # ---------------------------------------------------------------- actions
     def save_settings(self):
         data = {"distance": self.sess.distance, "scenario": self.sess.scenario,
-                "gm_lv": self.sess.gm["lv"], "gm_target": self.sess.gm["target"]}
+                "gm_lv": self.sess.gm["lv"], "gm_target": self.sess.gm["target"],
+                "auto_update": self.auto_update.get()}
         try:
             with open(SETTINGS_FILE, "w") as f:
                 json.dump(data, f)
@@ -463,6 +502,27 @@ class App:
         lines = [f"Pick choice {scored[0][1]}"] + [f"   {s:6.1f}  choice {n}: {t}"
                                                    for s, n, t in scored]
         self.ev_result.config(text="\n".join(lines))
+
+    def check_updates(self):
+        self.set_status("Checking GitHub for updates…")
+        self.root.update_idletasks()
+        info = uma_update.check(timeout=8)
+        if info["status"] != "available":
+            self.set_status(info["message"])
+            return
+        if not messagebox.askyesno("Update", info["message"] + "\n\nUpdate and restart now?"):
+            self.set_status(info["message"])
+            return
+        self.stop.set()
+        try:
+            changed = uma_update.apply(info["sha"])
+        except Exception as e:
+            self.set_status(f"Update failed: {e}")
+            return
+        env = dict(os.environ, UMA_JUST_UPDATED=f"Updated to {info['sha'][:7]}: "
+                   + (", ".join(changed) or "no file changes"))
+        subprocess.Popen([sys.executable, os.path.abspath(__file__)], cwd=uma_update.HERE, env=env)
+        self.quit()
 
     # ---------------------------------------------------------------- display
     def set_status(self, text):
