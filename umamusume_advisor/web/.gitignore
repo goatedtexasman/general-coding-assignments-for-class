@@ -1,0 +1,4 @@
+vendor/tesseract.min.js
+vendor/worker.min.js
+vendor/tesseract-core-*.wasm.js
+lang/

@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uma training advisor</title>
+<meta name="claude:search" content="A phone-friendly helper for Umamusume Career mode that ranks each turn's options: the five trainings, rest, recreation, infirmary and races. Add screenshots of the training screen and it reads the stat gains, failure rate, energy, mood and support card bond bars with on-device text recognition, or type the numbers in. Shows the best choice as a ranked bar list on a turf-green header, plus an event choice picker.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0b1a11);--ink:light-dark(#10241a,#e8f5ec);--soft:light-dark(#5b6f63,#9fb8a8);
+--turf:light-dark(#1f9d55,#14532d);--turf2:light-dark(#178548,#0f3f22);--on:#ffffff;
+--card:light-dark(#f1f8f3,#12261a);--line:light-dark(#d5e7da,#22402d);
+--pink:#ff4f9a;--pinksoft:light-dark(#ffe3ef,#3d1828);--warn:light-dark(#c2410c,#fb923c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "M PLUS Rounded 1c","Hiragino Maru Gothic ProN",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(22px,4vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1000px;margin:0 auto}
+header{background:var(--turf);color:var(--on);position:relative;overflow:hidden}
+header .wrap{position:relative}
+h1{font-size:clamp(30px,6vw,46px);line-height:1.05;margin:0 0 4px;font-weight:800}
+header p{margin:0;opacity:.9}
+.track{position:absolute;inset:auto 0 0 0;height:100%;pointer-events:none;opacity:.18}
+h2{font-size:clamp(22px,4vw,30px);line-height:1.1;margin:0 0 6px;font-weight:800}
+.lead{color:var(--soft);margin:0 0 16px}
+.best{margin-top:18px;background:var(--bg);color:var(--ink);border-radius:22px;padding:18px clamp(14px,3vw,24px);box-shadow:0 10px 30px #0003}
+.best .pick{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.best .pick b{font-size:clamp(28px,6vw,40px);line-height:1.05;font-weight:800}
+.best .why{color:var(--soft);margin:4px 0 12px}
+.rows{display:grid;gap:6px}
+.row{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr) 3.2em;align-items:center;gap:10px;font-size:15px}
+.row .bar{height:14px;border-radius:7px;background:var(--card);overflow:hidden}
+.row .bar i{display:block;height:100%;background:var(--turf);border-radius:7px}
+.row.top .bar i{background:var(--pink)}
+.row.top{font-weight:700}
+.row .s{text-align:end;font-variant-numeric:tabular-nums;color:var(--soft)}
+.row small{display:block;color:var(--soft);font-size:13px;font-weight:400;line-height:1.3}
+.tips{margin:12px 0 0;padding-left:1.1em;color:var(--soft);font-size:15px}
+.sample{font-size:13px;color:var(--soft);margin:10px 0 0}
+section{border-top:1px solid var(--line)}
+.btns{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+button,.filebtn{font:inherit;font-weight:700;min-height:44px;padding:0 18px;border-radius:999px;border:0;cursor:pointer;background:var(--card);color:var(--ink)}
+button.go,.filebtn{background:var(--pink);color:#fff}
+button:focus-visible,.filebtn:focus-within,input:focus-visible,select:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+.filebtn{display:inline-flex;align-items:center}
+.filebtn input{position:absolute;opacity:0;width:1px;height:1px}
+#status{margin:12px 0 0;font-size:15px}
+#status.bad{color:var(--warn)}
+.prog{height:8px;border-radius:4px;background:var(--card);overflow:hidden;margin-top:8px;display:none}
+.prog i{display:block;height:100%;width:0;background:var(--pink);transition:width .2s}
+details{margin-top:12px}summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
+.readlog{font-size:14px;color:var(--soft);white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+label{display:grid;gap:4px;font-size:14px;color:var(--soft)}
+input,select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%}
+input[type=checkbox]{width:22px;height:22px;min-height:0;accent-color:var(--pink)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:12px}
+.stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:12px}
+.checks{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:14px}
+.checks label{display:flex;align-items:center;gap:8px;color:var(--ink);font-size:15px;min-height:44px}
+.trains{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:14px}
+.tr{background:var(--card);border-radius:18px;padding:14px}
+.tr.off{opacity:.55}
+.tr h3{margin:0;font-size:20px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.tr h3 label{display:flex;align-items:center;gap:6px;font-size:14px}
+.gains{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin:10px 0}
+.gains input,.stats input{padding:6px 4px;text-align:center}
+.more{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:end}
+.more .h{display:flex;align-items:center;gap:8px;color:var(--ink);min-height:44px;font-size:15px}
+.ev{display:grid;gap:10px}
+.ev .r{display:grid;grid-template-columns:minmax(0,1fr) 4.5em;gap:10px;align-items:center}
+.ev .r.win input{border-color:var(--pink);border-width:2px}
+.ev .r span{font-variant-numeric:tabular-nums;color:var(--soft);text-align:end}
+.ev .r.win span{color:var(--pink);font-weight:700}
+footer{color:var(--soft);font-size:14px}
+/* box setup */
+#setup{position:fixed;inset:0;background:var(--bg);z-index:10;display:none;flex-direction:column}
+#setup.open{display:flex}
+#setup .top{padding:10px max(12px,env(safe-area-inset-left,0px));border-bottom:1px solid var(--line);display:grid;gap:8px}
+#setup .stepname{font-weight:800;font-size:18px;line-height:1.2}
+#setup .stepdesc{color:var(--soft);font-size:14px;line-height:1.3}
+#setup .btns{gap:6px}
+#setup button{padding:0 14px}
+#view{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;background:#222}
+#pic{position:relative;margin:0 auto;user-select:none;-webkit-user-select:none}
+#pic img{display:block;width:100%;pointer-events:none}
+#pic.draw{touch-action:none;cursor:crosshair}
+.box{position:absolute;border:2px solid #39ff88;background:#39ff8822}
+.box.cur{border-color:var(--pink);background:#ff4f9a33}
+.box b{position:absolute;left:0;top:-17px;font-size:11px;background:#000a;color:#fff;padding:0 3px;white-space:nowrap;border-radius:3px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(max-width:600px){.row{grid-template-columns:minmax(0,8em) minmax(0,1fr) 2.8em;font-size:14px}.stats{gap:5px}}
+</style>
+</head>
+<body>
+
+<header class="band">
+  <svg class="track" viewBox="0 0 400 200" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M-20 170 C 80 120, 160 210, 260 150 S 380 90, 430 120" fill="none" stroke="#fff" stroke-width="10"/>
+    <path d="M-20 195 C 80 145, 160 235, 260 175 S 380 115, 430 145" fill="none" stroke="#fff" stroke-width="4" stroke-dasharray="12 10"/>
+  </svg>
+  <div class="wrap">
+    <h1>Uma training advisor</h1>
+    <p>Best move for this Career turn, from your screenshots or numbers.</p>
+    <div class="best" id="best" aria-live="polite">
+      <div class="pick"><b id="bestName">Train Power</b></div>
+      <p class="why" id="bestWhy"></p>
+      <div class="rows" id="rows"></div>
+      <ul class="tips" id="tips"></ul>
+      <p class="sample" id="sampleNote">Showing a sample turn. Add your screenshots or type your numbers below.</p>
+    </div>
+  </div>
+</header>
+
+<section class="band">
+  <div class="wrap">
+    <h2>Read screenshots</h2>
+    <p class="lead">On the Training screen, tap each training and take a screenshot, so you have up to 5. Add them all here at once. The first time, set up boxes so it knows where the numbers are.</p>
+    <div class="btns">
+      <label class="filebtn" for="shots">Add screenshots<input id="shots" type="file" accept="image/*" multiple></label>
+      <button id="setupBtn" type="button">Set up boxes</button>
+    </div>
+    <p id="status">Boxes not set up yet.</p>
+    <div class="prog" id="prog"><i></i></div>
+    <details id="logWrap"><summary>What it read</summary><pre class="readlog" id="log">Nothing read yet.</pre></details>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>This turn</h2>
+    <p class="lead">Screenshots fill these in. Check them and fix anything it misread.</p>
+    <div class="grid">
+      <label>Distance<select id="distance" data-k="distance">
+        <option value="sprint">Sprint</option><option value="mile">Mile</option>
+        <option value="medium">Medium</option><option value="long">Long</option></select></label>
+      <label>Turn (1–72)<input id="turn" data-k="turn" type="number" inputmode="numeric" min="1" max="72"></label>
+      <label>Energy<input id="energy" data-k="energy" type="number" inputmode="numeric" min="0" max="120"></label>
+      <label>Mood<select id="mood" data-k="mood">
+        <option value="awful">Awful</option><option value="bad">Bad</option><option value="normal">Normal</option>
+        <option value="good">Good</option><option value="great">Great</option></select></label>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="checks">
+      <label><input type="checkbox" id="f_goal" data-k="flags.goal">Goal race this turn</label>
+      <label><input type="checkbox" id="f_condition" data-k="flags.condition">Bad status (Night Owl, Slacker…)</label>
+      <label><input type="checkbox" id="f_race" data-k="flags.race">Optional race available</label>
+      <label><input type="checkbox" id="f_summer" data-k="flags.summer">Summer camp next turn</label>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>Trainings</h2>
+    <p class="lead">Gains as shown on screen. "Bond" means cards there whose bar isn't orange yet.</p>
+    <div class="btns" style="margin-bottom:14px"><button type="button" id="clearTr">Clear trainings for a new turn</button></div>
+    <div class="trains" id="trains"></div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>Event choice</h2>
+    <p class="lead">Type what each choice gives, like <code>spd 10 energy -10 skill 15 hint 1 mood 1</code>. Uses your stats, energy and mood above.</p>
+    <div class="ev" id="ev"></div>
+  </div>
+</section>
+
+<footer class="band"><div class="wrap">Rules of thumb, not a simulator. Screenshots are read on your phone and never uploaded. Your numbers and boxes are saved in this browser.</div></footer>
+
+<div id="setup" role="dialog" aria-modal="true" aria-labelledby="stepName">
+  <div class="top">
+    <div class="stepname" id="stepName"></div>
+    <div class="stepdesc" id="stepDesc"></div>
+    <div class="btns">
+      <button type="button" id="sBack">Back</button>
+      <button type="button" id="sSkip">Skip</button>
+      <button type="button" id="sUse" class="go">Use box</button>
+      <button type="button" id="sMode">Mode: draw</button>
+      <button type="button" id="sZoom">Zoom 1×</button>
+      <button type="button" id="sDone">Save &amp; close</button>
+    </div>
+  </div>
+  <div id="view"><div id="pic" class="draw"><img id="picImg" alt="Your screenshot"></div></div>
+</div>
+
+<script src="vendor/tesseract.min.js"></script>
+<script>
+{
+/* ---------------- game rules (same as uma_advisor.py) ---------------- */
+const STATS=['speed','stamina','power','guts','wit'];
+const SHORT={speed:'Spd',stamina:'Sta',power:'Pow',guts:'Guts',wit:'Wit'};
+const CAP=1200,TOTAL=72,MOODS=['awful','bad','normal','good','great'];
+const TARGETS={sprint:{speed:1100,stamina:400,power:900,guts:400,wit:650},
+  mile:{speed:1100,stamina:500,power:850,guts:400,wit:650},
+  medium:{speed:1100,stamina:700,power:800,guts:400,wit:600},
+  long:{speed:1000,stamina:950,power:750,guts:450,wit:550}};
+const BASEW={speed:1,stamina:.85,power:.9,guts:.45,wit:.75};
+const phase=t=>t<=24?'junior':t<=48?'classic':'senior';
+const cap=s=>s[0].toUpperCase()+s.slice(1);
+
+function statW(stat,cur,dist){
+  if(cur>=CAP)return 0;
+  const tg=TARGETS[dist][stat],w=BASEW[stat];
+  if(cur>=tg)return w*.25;
+  return w*(.85+.3*(tg-cur)/tg);
+}
+function statValue(g,st){
+  let t=0;
+  for(const s of STATS){let v=+g[s]||0;if(!v)continue;const cur=+st.stats[s]||0;
+    if(v>0)v=Math.min(v,Math.max(0,CAP-cur));t+=v*statW(s,cur,st.distance)}
+  return t+(+g.skill||0)*.4;
+}
+const bondValue=(n,t)=>n*{junior:7,classic:4,senior:.8}[phase(t)];
+const moodStep=(t,typ)=>typ*.1*Math.min(Math.max(1,TOTAL-t),10);
+
+function scoreTraining(name,tr,st){
+  const notes=[];
+  const gain=statValue(tr.gains,st),bond=bondValue(+tr.building||0,st.turn);
+  const hint=tr.hint?6:0,rain=4*(+tr.rainbows||0);
+  const en=name==='wit'?(st.energy<70?4:1):0;
+  const p=(+tr.fail||0)/100,failCost=15+moodStep(st.turn,25)*.5;
+  let s=(1-p)*(gain+bond+hint+rain+en)-p*failCost;
+  if(+tr.rainbows)notes.push(tr.rainbows+' rainbow');
+  if(+tr.building)notes.push(tr.building+' to bond');
+  if(tr.hint)notes.push('hint');
+  if(tr.fail>=20){notes.push('risky '+tr.fail+'% fail');s-=10}
+  else if(tr.fail>=10)notes.push(tr.fail+'% fail');
+  return [s,notes];
+}
+function recommend(st){
+  if(st.flags.goal)return[['Race (goal race)',999,['required objective']]];
+  const out=[];
+  if(st.flags.condition)out.push(['Infirmary',60,['clear the bad status first']]);
+  for(const n of STATS){const tr=st.trainings[n];if(!tr.on)continue;
+    const [s,no]=scoreTraining(n,tr,st);out.push(['Train '+cap(n),s,no])}
+  const bestT=Math.max(0,...out.filter(r=>r[0].startsWith('Train')).map(r=>r[1]));
+  let rest=Math.max(0,60-st.energy)*.9;const rn=['energy '+st.energy];
+  if(st.flags.summer&&st.energy<70){rest+=12;rn.push('summer camp next')}
+  if(st.energy<30)rest+=15;
+  out.push(['Rest',rest,rn]);
+  const mi=MOODS.indexOf(st.mood);
+  if(mi<4){const below=Math.max(0,3-mi);
+    out.push(['Recreation',moodStep(st.turn,Math.max(bestT,20))*(.4+.4*below)+Math.max(0,50-st.energy)*.2,['mood '+st.mood]])}
+  if(st.flags.race){let r=22;if(st.energy<40)r-=10;if(phase(st.turn)==='junior')r-=5;
+    out.push(['Race (optional)',r,['stats, skill pts, fans']])}
+  return out.sort((a,b)=>b[1]-a[1]);
+}
+function tips(st){
+  const o=[],p=phase(st.turn);
+  o.push(p==='junior'?'Junior year: pick trainings with lots of cards to build bond.':
+    p==='classic'?'Classic year: take rainbow trainings for your main stats.':
+    'Senior year: chase raw stat gains; bond barely matters now.');
+  const lack=STATS.filter(s=>(+st.stats[s]||0)<TARGETS[st.distance][s]*.6);
+  if(lack.length&&st.turn>36)o.push('Behind on: '+lack.join(', ')+'.');
+  if(st.energy<50)o.push('Energy under 50: failure climbs fast. Wit training gives energy back.');
+  if(MOODS.indexOf(st.mood)<3)o.push('Mood below Good: every training gives less.');
+  return o;
+}
+const ALIAS={speed:'speed',spd:'speed',spe:'speed',sp:'speed',stamina:'stamina',sta:'stamina',stam:'stamina',
+  power:'power',pow:'power',pwr:'power',guts:'guts',gut:'guts',wit:'wit',wis:'wit',wisdom:'wit',int:'wit',
+  skill:'skill',pts:'skill',energy:'energy',en:'energy',hp:'energy',mood:'mood',bond:'bond',friendship:'bond',hint:'hint'};
+function parseFx(t){const o={};for(const m of (t||'').toLowerCase().matchAll(/([a-z]+)\s*[=:+]?\s*(-?\d+)/g)){
+  const k=ALIAS[m[1]];if(k)o[k]=(o[k]||0)+ +m[2]}return o}
+function scoreEvent(fx,st){
+  let s=statValue(fx,st);const e=fx.energy||0;
+  s+=e*(st.energy<50?.9:st.energy<80?.4:.1);
+  s+=(fx.mood||0)*moodStep(st.turn,25);
+  s+=(fx.bond||0)*.5*(phase(st.turn)!=='senior'?1:.2);
+  return s+(fx.hint||0)*6;
+}
+
+/* ---------------- state ---------------- */
+const blankTr=()=>({on:false,gains:{speed:0,stamina:0,power:0,guts:0,wit:0,skill:0},fail:0,building:0,rainbows:0,hint:false});
+function sample(){
+  const t={};for(const n of STATS)t[n]=blankTr();
+  Object.assign(t.speed,{on:true,gains:{speed:14,stamina:0,power:6,guts:0,wit:0,skill:3},fail:8,building:2});
+  Object.assign(t.stamina,{on:true,gains:{speed:0,stamina:11,power:0,guts:4,wit:0,skill:2},fail:5});
+  Object.assign(t.power,{on:true,gains:{speed:0,stamina:9,power:22,guts:0,wit:0,skill:5},fail:9,rainbows:2,hint:true});
+  Object.assign(t.wit,{on:true,gains:{speed:4,stamina:0,power:0,guts:0,wit:10,skill:3},fail:0,building:1});
+  return {sample:true,distance:'medium',turn:30,energy:62,mood:'good',
+    stats:{speed:520,stamina:380,power:410,guts:220,wit:300},
+    flags:{goal:false,condition:false,race:false,summer:false},trainings:t,events:['','','','']};
+}
+const store={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},
+  set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+let S,REG=store.get('uma-regions')||{};
+const $=id=>document.getElementById(id);
+
+/* ---------------- form ---------------- */
+$('stats').innerHTML=STATS.map(s=>`<label>${SHORT[s]}<input id="st_${s}" data-k="stats.${s}" type="number" inputmode="numeric"></label>`).join('');
+$('trains').innerHTML=STATS.map(n=>`<div class="tr" id="tr_${n}">
+  <h3>${cap(n)}<label><input type="checkbox" id="${n}_on" data-k="trainings.${n}.on">Include</label></h3>
+  <div class="gains">${[...STATS,'skill'].map(g=>`<label>${g==='skill'?'Skill':SHORT[g]}<input id="${n}_g_${g}" data-k="trainings.${n}.gains.${g}" type="number" inputmode="numeric"></label>`).join('')}</div>
+  <div class="more">
+    <label>Fail %<input id="${n}_fail" data-k="trainings.${n}.fail" type="number" inputmode="numeric" min="0" max="100"></label>
+    <label>Bond<input id="${n}_building" data-k="trainings.${n}.building" type="number" inputmode="numeric" min="0" max="6"></label>
+    <label>Rainbow<input id="${n}_rainbows" data-k="trainings.${n}.rainbows" type="number" inputmode="numeric" min="0" max="6"></label>
+  </div>
+  <label class="h" style="margin-top:6px"><input type="checkbox" id="${n}_hint" data-k="trainings.${n}.hint">Hint “!” on a card</label>
+</div>`).join('');
+$('ev').innerHTML=[0,1,2,3].map(i=>`<div class="r" id="evr${i}"><input id="ev${i}" data-k="events.${i}" placeholder="Choice ${i+1}" aria-label="Event choice ${i+1}" autocomplete="off"><span id="evs${i}"></span></div>`).join('');
+
+const getK=(k)=>k.split('.').reduce((o,p)=>o?.[p],S);
+function setK(k,v){const ps=k.split('.');let o=S;for(const p of ps.slice(0,-1))o=o[p];o[ps.at(-1)]=v}
+function fillForm(){
+  for(const el of document.querySelectorAll('[data-k]')){const v=getK(el.dataset.k);
+    if(el.type==='checkbox')el.checked=!!v;else el.value=v??''}
+}
+document.addEventListener('input',e=>{const el=e.target,k=el.dataset?.k;if(!k)return;
+  let v=el.type==='checkbox'?el.checked:el.type==='number'?(el.value===''?0:+el.value):el.value;
+  if(k==='turn')v=Math.min(72,Math.max(1,v||1));
+  setK(k,v);
+  if(/^trainings\.\w+\.(gains|fail)/.test(k))S.trainings[k.split('.')[1]].on=true,$(k.split('.')[1]+'_on').checked=true;
+  S.sample=false;update()});
+$('clearTr').addEventListener('click',()=>{for(const n of STATS)S.trainings[n]=blankTr();S.sample=false;fillForm();update()});
+
+function update(){
+  store.set('uma-state',S);
+  for(const n of STATS)$('tr_'+n).classList.toggle('off',!S.trainings[n].on);
+  const res=recommend(S),top=res[0];
+  $('bestName').textContent=top[0];
+  $('bestWhy').textContent=top[2].join(' · ');
+  const max=Math.max(1,...res.map(r=>r[1]).filter(v=>v<900));
+  $('rows').innerHTML=res.map((r,i)=>`<div class="row${i?'':' top'}"><span>${r[0]}${r[2].length&&i?`<small>${r[2].join(', ')}</small>`:''}</span>
+    <span class="bar"><i style="width:${Math.max(2,Math.min(100,r[1]/max*100))}%"></i></span><span class="s">${r[1]>=900?'—':r[1].toFixed(0)}</span></div>`).join('');
+  $('tips').innerHTML=tips(S).map(t=>`<li>${t}</li>`).join('');
+  $('sampleNote').style.display=S.sample?'':'none';
+  const ev=S.events.map(t=>t.trim()?scoreEvent(parseFx(t),S):null);
+  const bi=ev.reduce((b,v,i)=>v!==null&&(b<0||v>ev[b])?i:b,-1);
+  ev.forEach((v,i)=>{$('evs'+i).textContent=v===null?'':(i===bi?'Best ':'')+v.toFixed(0);$('evr'+i).classList.toggle('win',i===bi&&ev.filter(x=>x!==null).length>1)});
+}
+
+/* ---------------- screenshot reading ---------------- */
+const STEPS=[['date','Date','The date text at the top, like “Classic Year Early Apr”.'],
+ ['mood','Mood','The mood word: GREAT, GOOD, NORMAL, BAD or AWFUL.'],
+ ['energy','Energy bar','The whole energy bar, left end to right end.'],
+ ...STATS.map(s=>['stat_'+s,cap(s)+' value','Just the digits of your current '+s+'.']),
+ ...STATS.map(s=>['gain_'+s,cap(s)+' gain','Where the “+NN” for '+s+' appears when a training is selected. Make it a little roomy.']),
+ ['gain_skill','Skill points gain','Where the “+NN” skill points gain appears.'],
+ ['fail','Failure %','The strip above the training buttons where “Failure NN%” shows. Make it wide enough to cover any selected button.'],
+ ...[1,2,3,4,5,6].map(i=>['card'+i,'Support card '+i,'Card slot '+i+' on the right: the portrait and the bond bar under it. Skip slots you don’t need.'])];
+
+function regionCanvas(img,f,scaleTo){
+  const W=img.naturalWidth||img.width,H=img.naturalHeight||img.height;
+  const sx=Math.max(0,Math.round(f[0]*W)),sy=Math.max(0,Math.round(f[1]*H));
+  const sw=Math.max(2,Math.round(f[2]*W)),sh=Math.max(2,Math.round(f[3]*H));
+  const k=scaleTo?scaleTo/sh:1,c=document.createElement('canvas');
+  c.width=Math.max(2,Math.round(sw*k));c.height=Math.max(2,Math.round(sh*k));
+  const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';
+  x.drawImage(img,sx,sy,sw,sh,0,0,c.width,c.height);return c;
+}
+/* Black text on white, which Tesseract reads best: Otsu threshold, dark side = text. */
+function binarize(c){
+  const x=c.getContext('2d',{willReadFrequently:true}),d=x.getImageData(0,0,c.width,c.height),p=d.data,n=p.length/4;
+  const g=new Uint8Array(n),hist=new Array(256).fill(0);
+  for(let i=0;i<n;i++){const v=Math.round(.299*p[i*4]+.587*p[i*4+1]+.114*p[i*4+2]);g[i]=v;hist[v]++}
+  let sum=0;for(let i=0;i<256;i++)sum+=i*hist[i];
+  let sB=0,wB=0,best=0,th=128;
+  for(let i=0;i<256;i++){wB+=hist[i];if(!wB)continue;const wF=n-wB;if(!wF)break;sB+=i*hist[i];
+    const mB=sB/wB,mF=(sum-sB)/wF,b=wB*wF*(mB-mF)**2;if(b>best){best=b;th=i}}
+  let dark=0;for(let i=0;i<n;i++)if(g[i]<=th)dark++;
+  const inv=dark>n/2; /* text is the minority */
+  for(let i=0;i<n;i++){const on=(g[i]<=th)!==inv;const v=on?0:255;p[i*4]=p[i*4+1]=p[i*4+2]=v;p[i*4+3]=255}
+  const o=document.createElement('canvas');o.width=c.width+24;o.height=c.height+24;
+  const ox=o.getContext('2d');ox.fillStyle='#fff';ox.fillRect(0,0,o.width,o.height);
+  x.putImageData(d,0,0);ox.drawImage(c,12,12);return o;
+}
+function hsv(r,g,b){r/=255;g/=255;b/=255;const mx=Math.max(r,g,b),mn=Math.min(r,g,b),d=mx-mn||1e-6;
+  const s=mx?(mx-mn)/mx:0;let h=mx===r?((g-b)/d)%6:mx===g?(b-r)/d+2:(r-g)/d+4;h*=60;if(h<0)h+=360;return [h,s,mx]}
+function energyPct(c){
+  const x=c.getContext('2d',{willReadFrequently:true}),h=c.height,w=c.width;
+  const y0=Math.max(0,Math.floor(h/2)-2),rows=Math.min(5,h-y0),d=x.getImageData(0,y0,w,rows).data;
+  let last=-1;
+  for(let col=0;col<w;col++){let f=0;for(let r=0;r<rows;r++){const i=(r*w+col)*4,[,s,v]=hsv(d[i],d[i+1],d[i+2]);if(s>.25&&v>.3)f++}
+    if(f>rows/2)last=col}
+  return last<0?0:Math.round(100*(last+1)/w);
+}
+function readCard(c){
+  const x=c.getContext('2d',{willReadFrequently:true}),w=c.width,h=c.height;
+  const by=Math.floor(h*.78),bar=x.getImageData(0,by,w,h-by).data;
+  let col=0,org=0,n=bar.length/4;
+  for(let i=0;i<bar.length;i+=4){const [hh,s,v]=hsv(bar[i],bar[i+1],bar[i+2]);if(s>.35&&v>.45){col++;if(hh>=15&&hh<=50)org++}}
+  const present=col/n>.12,bonded=present&&org>col/2;
+  const th=Math.max(1,Math.floor(h*.35)),top=x.getImageData(0,0,w,th).data;let red=0;
+  for(let i=0;i<top.length;i+=4){const [hh,s,v]=hsv(top[i],top[i+1],top[i+2]);if(s>.55&&v>.55&&(hh<12||hh>345))red++}
+  return {present,bonded,hint:present&&red/(top.length/4)>.03};
+}
+const MONTHS=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+function parseTurn(t){t=(t||'').toLowerCase();
+  const y=t.includes('junior')?0:t.includes('classic')?1:t.includes('senior')?2:t.includes('final')?3:-1;
+  if(y<0)return null;if(y===3)return TOTAL;
+  const m=MONTHS.findIndex(x=>t.includes(x));if(m<0)return y*24+1;
+  return y*24+m*2+(t.includes('late')?1:0)+1}
+function parseMood(t){t=(t||'').toLowerCase();
+  for(const m of ['great','good','normal','bad','awful'])if(t.includes(m))return m;
+  for(const [f,m] of [['rea','great'],['ood','good'],['orm','normal'],['wfu','awful'],['ba','bad']])if(t.includes(f))return m;
+  return null}
+const nums=t=>((t||'').replace(/[Oo]/g,'0').replace(/[lI|]/g,'1').match(/\d+/g)||[]).map(Number);
+function parseGain(t){if(/max/i.test(t||''))return 0;let n=Math.max(0,...nums(t));
+  if(n>=100&&String(n)[0]==='4')n=+String(n).slice(1); /* '+' misread as 4 */
+  return n<100?n:0}
+function parseFail(t){const m=(t||'').match(/(\d{1,3})\s*%/);if(m)return Math.min(100,+m[1]);
+  const ns=nums(t);if(!ns.length)return null;let n=Math.max(...ns);
+  if(n>100&&String(n).endsWith('9'))n=+String(n).slice(0,-1);return Math.min(100,n)}
+const SIG={speed:['power','speed'],stamina:['guts','stamina'],power:['power','stamina'],guts:['guts','power','speed'],wit:['speed','wit']};
+function inferTraining(g){const nz=STATS.filter(s=>g[s]>0).sort();if(!nz.length)return null;
+  for(const [n,s] of Object.entries(SIG))if(s.join()===nz.join())return n;
+  return STATS.reduce((a,b)=>g[b]>g[a]?b:a)}
+
+let worker=null;
+async function getWorker(onProg){
+  if(worker)return worker;
+  const base=new URL('.',location.href).href;
+  const opts={workerPath:base+'vendor/uma-worker.js',corePath:base+'vendor/',langPath:base+'lang',
+    workerBlobURL:false,logger:m=>{if(m.status&&typeof m.progress==='number')onProg(m.status,m.progress)}};
+  try{worker=await Tesseract.createWorker('eng',1,opts)}
+  catch(e){worker=await Tesseract.createWorker('eng',1,{...opts,cacheMethod:'none'})}
+  return worker;
+}
+async function ocr(w,c,kind){
+  const wl={num:'0123456789',gain:'0123456789+'}[kind]||'';
+  await w.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:wl});
+  const {data}=await w.recognize(c);return (data.text||'').trim();
+}
+function loadImg(file){return new Promise((ok,bad)=>{const u=URL.createObjectURL(file),i=new Image();
+  i.onload=()=>ok(i);i.onerror=()=>bad(new Error('Could not open '+file.name));i.src=u})}
+
+async function readShot(w,img,first){
+  const r={raw:{},gains:{},cards:[]};const t=async(name,kind,scale=64)=>{if(!REG[name])return '';
+    const s=await ocr(w,binarize(regionCanvas(img,REG[name],scale)),kind);r.raw[name]=s;return s};
+  if(first){
+    r.turn=parseTurn(await t('date','text'));r.mood=parseMood(await t('mood','text'));
+    if(REG.energy){r.energy=energyPct(regionCanvas(img,REG.energy));r.raw.energy=r.energy+'%'}
+    r.stats={};for(const s of STATS){const v=Math.max(-1,...nums(await t('stat_'+s,'num')));if(v>=0&&v<=CAP+50)r.stats[s]=v}
+  }
+  for(const s of [...STATS,'skill'])r.gains[s]=parseGain(await t('gain_'+s,'gain'));
+  r.fail=parseFail(await t('fail','text'));
+  for(let i=1;i<=6;i++)if(REG['card'+i]){const c=readCard(regionCanvas(img,REG['card'+i]));if(c.present)r.cards.push(c)}
+  r.training=inferTraining(r.gains);return r;
+}
+function setStatus(t,bad){$('status').textContent=t;$('status').classList.toggle('bad',!!bad)}
+function prog(f){$('prog').style.display=f===null?'none':'block';$('prog').firstChild.style.width=((f||0)*100)+'%'}
+const regCount=()=>Object.keys(REG).length;
+function showRegStatus(){setStatus(regCount()?`Boxes set up (${regCount()} of ${STEPS.length}). Add screenshots to read them.`:'Boxes not set up yet. Add a training screenshot, then tap “Set up boxes”.')}
+
+let lastFiles=[];
+$('shots').addEventListener('change',async e=>{
+  const files=[...e.target.files];e.target.value='';if(!files.length)return;lastFiles=files;
+  if(!regCount()){openSetup(files[0]);return}
+  try{
+    setStatus('Loading the text reader. The first time downloads about 10 MB…');prog(0);
+    const w=await getWorker((s,p)=>{setStatus('Loading the text reader: '+s+'…');prog(p)});
+    const log=[],seen=[];
+    for(const n of STATS)S.trainings[n]=blankTr(); /* a new batch is a new turn */
+    for(let i=0;i<files.length;i++){
+      setStatus(`Reading screenshot ${i+1} of ${files.length}…`);prog(i/files.length);
+      const r=await readShot(w,await loadImg(files[i]),i===0);
+      if(i===0){if(r.turn)S.turn=r.turn;if(r.mood)S.mood=r.mood;if(r.energy!=null&&REG.energy)S.energy=r.energy;Object.assign(S.stats,r.stats)}
+      if(r.training){const tr=S.trainings[r.training];
+        Object.assign(tr,{on:true,gains:r.gains,fail:r.fail??0,building:r.cards.filter(c=>!c.bonded).length,rainbows:0,hint:r.cards.some(c=>c.hint)});
+        seen.push(cap(r.training))}
+      log.push(`Screenshot ${i+1}: ${r.training?cap(r.training)+' training':'no training gains found'}\n`+
+        Object.entries(r.raw).map(([k,v])=>`  ${k}: ${JSON.stringify(v)}`).join('\n')+
+        `\n  cards: ${r.cards.length} found, ${r.cards.filter(c=>!c.bonded).length} not orange, hint ${r.cards.some(c=>c.hint)?'yes':'no'}`);
+    }
+    $('log').textContent=log.join('\n\n');S.sample=false;fillForm();update();prog(null);
+    setStatus(seen.length?`Read ${seen.join(', ')}. Check the numbers below, then see the best choice at the top.`:
+      'Couldn’t find training gains. Open “What it read” and redo any boxes that look wrong.',!seen.length);
+    if(seen.length)$('best').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+  }catch(err){prog(null);setStatus('Reading failed: '+err.message,true)}
+});
+
+/* ---------------- box setup ---------------- */
+let step=0,cur=null,zoom=1,drawMode=true,drag=null;
+const pic=$('pic'),view=$('view');
+function openSetup(file){
+  if(!file){setStatus('Add a Training screen screenshot first. Setup opens with it.',true);$('shots').click();return}
+  loadImg(file).then(img=>{$('picImg').src=img.src;step=0;cur=REG[STEPS[0][0]]||null;
+    $('setup').classList.add('open');document.body.style.overflow='hidden';layout();showStep()});
+}
+$('setupBtn').addEventListener('click',()=>openSetup(lastFiles[0]));
+function layout(){pic.style.width=(view.clientWidth*zoom)+'px';drawBoxes()}
+function drawBoxes(){
+  pic.querySelectorAll('.box').forEach(b=>b.remove());
+  const add=(f,label,c)=>{const b=document.createElement('div');b.className='box'+(c?' cur':'');
+    Object.assign(b.style,{left:f[0]*100+'%',top:f[1]*100+'%',width:f[2]*100+'%',height:f[3]*100+'%'});
+    const l=document.createElement('b');l.textContent=label;b.appendChild(l);pic.appendChild(b)};
+  STEPS.forEach(([k,n],i)=>{if(i!==step&&REG[k])add(REG[k],n,false)});
+  if(cur)add(cur,STEPS[step][1],true);
+}
+function showStep(){const [,n,d]=STEPS[step];
+  $('stepName').textContent=`Step ${step+1} of ${STEPS.length}: ${n}`;$('stepDesc').textContent=d+' Drag a box, then tap “Use box”.';
+  $('sBack').disabled=step===0;drawBoxes()}
+function go(d){step=Math.max(0,Math.min(STEPS.length-1,step+d));cur=REG[STEPS[step][0]]||null;showStep()}
+const frac=e=>{const r=pic.getBoundingClientRect();return [Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)),Math.min(1,Math.max(0,(e.clientY-r.top)/r.height))]};
+pic.addEventListener('pointerdown',e=>{if(!drawMode)return;e.preventDefault();pic.setPointerCapture(e.pointerId);drag=frac(e)});
+pic.addEventListener('pointermove',e=>{if(!drag)return;const [x,y]=frac(e);
+  cur=[Math.min(x,drag[0]),Math.min(y,drag[1]),Math.abs(x-drag[0]),Math.abs(y-drag[1])];drawBoxes()});
+pic.addEventListener('pointerup',()=>{drag=null;if(cur&&(cur[2]<.004||cur[3]<.002))cur=null;drawBoxes()});
+$('sUse').addEventListener('click',()=>{if(!cur)return;REG[STEPS[step][0]]=cur.map(v=>+v.toFixed(5));store.set('uma-regions',REG);
+  if(step===STEPS.length-1)closeSetup();else go(1)});
+$('sSkip').addEventListener('click',()=>{delete REG[STEPS[step][0]];store.set('uma-regions',REG);if(step===STEPS.length-1)closeSetup();else go(1)});
+$('sBack').addEventListener('click',()=>go(-1));
+$('sMode').addEventListener('click',()=>{drawMode=!drawMode;pic.classList.toggle('draw',drawMode);$('sMode').textContent='Mode: '+(drawMode?'draw':'scroll')});
+$('sZoom').addEventListener('click',()=>{zoom=zoom===1?2:zoom===2?3:1;$('sZoom').textContent='Zoom '+zoom+'×';layout()});
+function closeSetup(){$('setup').classList.remove('open');document.body.style.overflow='';showRegStatus();
+  if(lastFiles.length&&regCount())setStatus(`Boxes saved (${regCount()}). Add your screenshots again to read them.`)}
+$('sDone').addEventListener('click',closeSetup);
+addEventListener('keydown',e=>{if(e.key==='Escape'&&$('setup').classList.contains('open'))closeSetup()});
+const ro=new ResizeObserver(()=>{if($('setup').classList.contains('open'))layout()});ro.observe(view);
+
+/* ---------------- start ---------------- */
+function start(d){
+  S=d?.S||store.get('uma-state')||sample();
+  const base=sample();S.flags={...base.flags,...S.flags};S.events=S.events||base.events;
+  for(const n of STATS)S.trainings[n]={...blankTr(),...S.trainings?.[n]};
+  fillForm();update();showRegStatus();
+  window.claude?.hot?.snapshot?.(()=>({S}));
+}
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>

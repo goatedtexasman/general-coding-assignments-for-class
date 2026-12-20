@@ -73,3 +73,14 @@ stats between runs, so you can press Enter to keep the last values.
 
 It's a rule-of-thumb tool, not a simulator. To fit your playstyle, change the
 `TARGETS` and `BASE_WEIGHT` tables at the top of `uma_advisor.py`.
+
+## iPhone / Safari web page (`web/`)
+
+`web/index.html` is a phone-friendly version that reads **screenshots** instead of
+the live screen. On the Training screen, tap each training and take a screenshot.
+Then add them all to the page at once. The first time, tap **Set up boxes** and
+drag a box over each number on one of your screenshots. The boxes are saved in
+the browser. Text is read on the phone with Tesseract.js, so nothing is uploaded.
+
+To run it yourself, download the OCR files once with `web/get_ocr_files.sh`, then
+serve the folder, for example `python3 -m http.server` inside `web/`.
