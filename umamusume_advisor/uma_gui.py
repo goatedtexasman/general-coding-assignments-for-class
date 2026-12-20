@@ -92,6 +92,19 @@ def click_log(text: str) -> None:
         pass
 
 
+def turns_left(items):
+    """The main screen's "N turn(s) left" counter (it changes every turn, even when
+    the date can't be read, as in the Grandmasters finals)."""
+    import re
+    for it in items:
+        if tr._letters(it["t"]) in ("left", "turnsleft", "turnleft"):
+            near = [x for x in items if re.fullmatch(r"\d{1,2}", x["t"].strip())
+                    and abs(x["yc"] - it["yc"]) < 2 * it["h"] and 0 < it["xc"] - x["xc"] < 4 * it["h"]]
+            if near:
+                return int(near[0]["t"])
+    return None
+
+
 def outings_left(o: dict) -> int:
     return o["left"] if "left" in o else o["total"] - o["done"]
 
@@ -171,6 +184,9 @@ class App:
         self.save_pending = False
         self.outings_read = bool(st.get("outings"))
         self.outing_pending = None   # (turn, card) while the partner window was showing
+        self.turns_left = None       # the "N turn(s) left" counter on the main screen
+        self.running = False         # Start pressed (the thread may still be finishing a read)
+        self.opened_at = 0.0
         self.shown_unknown = None
         self.thumbs = []
         self.stop = threading.Event()
@@ -614,7 +630,7 @@ class App:
                 self.auto_click.set(False)
         self.clicking = self.auto_click.get()
         self.save_settings()
-        if self.clicking and not (self.thread and self.thread.is_alive()):
+        if self.clicking and not self.running:
             self.toggle()                # clicking happens while watching: start it
 
     def click_through_now(self):
@@ -625,7 +641,7 @@ class App:
             if not self.clicking:
                 return
         self.click_now = True
-        if not (self.thread and self.thread.is_alive()):
+        if not self.running:
             self.toggle()
         self.set_status("Will click through the trainings as soon as the Training screen is read.")
 
@@ -797,7 +813,7 @@ class App:
 
     def find_boxes(self, then_start=False):
         """Read every word on the training screen and place the boxes from them."""
-        if self.thread and self.thread.is_alive():
+        if self.running:
             self.toggle()
         self.set_status("Looking for the game… (keep it on the Training screen)")
         self.root.withdraw()            # don't cover the game while looking
@@ -838,7 +854,8 @@ class App:
         scr.calibrate(None, 0, master=self.root, on_done=self.setup_done, shot=shot, only=names)
 
     def toggle(self):
-        if self.thread and self.thread.is_alive():
+        if self.running:
+            self.running = False
             self.stop.set()
             self.start_btn.config(text="▶ Start")
             self.set_status("Stopped.")
@@ -851,9 +868,12 @@ class App:
             # Made by an older version's box finder: learn the screen the new way.
             self.find_boxes(then_start=True)
             return
+        if self.thread and self.thread.is_alive():
+            self.thread.join(timeout=5)      # an old reader still finishing a read
         self.stop.clear()
         self.thread = threading.Thread(target=self.watch, args=(cfg,), daemon=True)
         self.thread.start()
+        self.running = True
         self.start_btn.config(text="■ Stop")
         self.set_status("Watching the game… open Training and tap each training once.")
 
@@ -869,20 +889,33 @@ class App:
                 self.stop.wait(2)
                 continue
             # Only trust a reading once frames agree (see Settler).
-            good = settler.add(reading)
-            if good:
-                before = self.sess.turn
-                if self.sess.update(good):
-                    self.dirty.set()
-                self.track_outing(before, good)
-                if not good.get("training") and time.time() - self.menu_checked > 2.5:
-                    self.menu_checked = time.time()
-                    self.scan_screen(cfg)
-                    settler.reset()
-                elif self.clicking and good.get("training"):
-                    self.maybe_click(cfg, good)
-                    settler.reset()          # the screen may have changed meanwhile
+            try:
+                self.handle(cfg, settler, reading)
+            except Exception as e:      # log it and keep going, instead of stopping silently
+                import traceback
+                self.message = f"Something went wrong ({e.__class__.__name__}: {e}); still watching."
+                self.dirty.set()
+                click_log(traceback.format_exc())
+                settler.reset()
+                self.stop.wait(2)
             self.stop.wait(0.5)
+
+    def handle(self, cfg, settler, reading):
+        """Reader thread: one screen reading."""
+        good = settler.add(reading)
+        if not good:
+            return
+        before = self.sess.turn
+        if self.sess.update(good):
+            self.dirty.set()
+        self.track_outing(before, good)
+        if not good.get("training") and time.time() - self.menu_checked > 2.5:
+            self.menu_checked = time.time()
+            self.scan_screen(cfg)
+            settler.reset()
+        elif self.clicking and good.get("training"):
+            self.maybe_click(cfg, good)
+            settler.reset()          # the screen may have changed meanwhile
 
     def track_outing(self, before, reading):
         """Reader thread: count an outing as used. The partner window shows while you
@@ -916,7 +949,8 @@ class App:
         """This turn, told apart by your stats, energy and mood (the date on the main
         screen scrolls and is often cut off)."""
         b = self.sess.base
-        return tuple(sorted(b["stats"].items())), b["energy"], b["mood"]
+        return (tuple(sorted(b["stats"].items())), b["energy"], b["mood"], self.sess.turn,
+                self.turns_left)
 
     def need_tree(self) -> bool:
         """Grandmasters: read the Insight Levels if not read yet, or after absorbing
@@ -931,6 +965,9 @@ class App:
         or Training (once a turn)."""
         img = scr.grab_game(cfg)
         items = tr.read_all_text(img)
+        left = turns_left(items)
+        if left is not None:
+            self.turns_left = left
         here = self.here()
         lv = tr.read_insight(img, items)
         if lv:
@@ -978,17 +1015,24 @@ class App:
                 self.tree_opened = True
                 self.stop.wait(1.5)
             return
-        if "training" in btn and here != self.done_here and here != self.opened_here:
-            note = uma_click.open_training(cfg, img, self.stop, self.wait_note, items)
-            if note.startswith("Opened"):
-                self.opened_here = here
-            self.wait_note(note)
+        if "training" not in btn:
+            return
+        if here == self.done_here:
+            self.wait_note("Auto-click: this turn's trainings are checked; waiting for the next turn.")
+            return
+        if here == self.opened_here and time.time() - self.opened_at < 20:
+            return                      # just opened it; give the game a moment
+        note = uma_click.open_training(cfg, img, self.stop, self.wait_note, items)
+        if note.startswith("Opened"):
+            # If the Training screen never shows (the click didn't land), try again later.
+            self.opened_here, self.opened_at = here, time.time()
+        self.wait_note(note)
 
     def maybe_click(self, cfg, reading):
         """Reader thread, on the Training screen: click through once per turn. A turn
         is its date plus your stats (so a misread date can't block it)."""
         here = self.here()
-        turn = (self.sess.turn, tuple(sorted(self.sess.base["stats"].items())))
+        turn = (self.sess.turn, tuple(sorted(self.sess.base["stats"].items())), self.turns_left)
         if turn != self.clicked_turn:
             self.clicked_turn, self.click_tries = turn, 0
         if self.click_tries >= 3 and not self.click_now:
@@ -1030,7 +1074,7 @@ class App:
         return note or ""
 
     def setup(self):
-        if self.thread and self.thread.is_alive():
+        if self.running:
             self.toggle()
         if os.path.exists(scr.CONFIG_FILE):
             cfg = scr.load_config()
