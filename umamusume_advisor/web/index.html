@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Uma training advisor</title>
-<meta name="claude:search" content="A phone-friendly helper for Umamusume Career mode that ranks each turn's options: the five trainings, rest, recreation, infirmary and races. Add screenshots of the training screen and it reads the stat gains, failure rate, energy, mood and support card bond bars with on-device text recognition, or type the numbers in. Shows the best choice as a ranked bar list on a turf-green header, plus an event choice picker.">
+<meta name="claude:search" content="A phone-friendly helper for Umamusume Career mode that ranks each turn's options: the five trainings, rest, recreation, infirmary and races. Add screenshots of the training screen and it reads the stat gains, failure rate, energy, mood and support card bond bars with on-device text recognition, or type the numbers in. Shows the best choice as a ranked bar list on a turf-green header, plus an event choice picker and a parent (legacy) picker that ranks pairs of parents by their blue, pink, green and white sparks, aptitude needs and affinity.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;700;800&display=swap" rel="stylesheet">
@@ -91,6 +91,20 @@ footer{color:var(--soft);font-size:14px}
 .box{position:absolute;border:2px solid #39ff88;background:#39ff8822}
 .box.cur{border-color:var(--pink);background:#ff4f9a33}
 .box b{position:absolute;left:0;top:-17px;font-size:11px;background:#000a;color:#fff;padding:0 3px;white-space:nowrap;border-radius:3px}
+a.jump{color:#fff;font-weight:700}
+.pbest{background:var(--pinksoft);border-radius:22px;padding:18px clamp(14px,3vw,24px);margin-bottom:18px}
+.pbest b.big{display:block;font-size:clamp(24px,5vw,34px);line-height:1.1;font-weight:800}
+.pbest ul{margin:8px 0 0;padding-left:1.1em}
+.needs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.needs span{background:var(--card);border-radius:999px;padding:4px 12px;font-size:14px}
+.needs span.need{background:var(--pink);color:#fff;font-weight:700}
+.cands{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px;margin-top:14px}
+.cand{background:var(--card);border-radius:18px;padding:14px;display:grid;gap:8px}
+.cand .hd{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}
+.cand .two{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:8px}
+.cand .three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.cand .h{display:flex;align-items:center;gap:8px;color:var(--ink);min-height:44px;font-size:15px}
+button.x{padding:0 14px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 @media(max-width:600px){.row{grid-template-columns:minmax(0,8em) minmax(0,1fr) 2.8em;font-size:14px}.stats{gap:5px}}
 </style>
@@ -104,7 +118,7 @@ footer{color:var(--soft);font-size:14px}
   </svg>
   <div class="wrap">
     <h1>Uma training advisor</h1>
-    <p>Best move for this Career turn, from your screenshots or numbers.</p>
+    <p>Best move for this Career turn, from your screenshots or numbers. Choosing parents? <a class="jump" href="#parents">Go to Parents</a></p>
     <div class="best" id="best" aria-live="polite">
       <div class="pick"><b id="bestName">Train Power</b></div>
       <p class="why" id="bestWhy"></p>
@@ -167,6 +181,35 @@ footer{color:var(--soft);font-size:14px}
     <h2>Event choice</h2>
     <p class="lead">Type what each choice gives, like <code>spd 10 energy -10 skill 15 hint 1 mood 1</code>. Uses your stats, energy and mood above.</p>
     <div class="ev" id="ev"></div>
+  </div>
+</section>
+
+<section class="band" id="parents">
+  <div class="wrap">
+    <h2>Parents</h2>
+    <p class="lead">List the parents you could pick. Each spark is in the parent's details in the game. For affinity, use the symbol the game shows when you pick that parent. The best pair covers your trainee's weak aptitudes with pink sparks and stacks blue sparks your distance needs.</p>
+    <div class="pbest" aria-live="polite">
+      <b class="big" id="pName"></b>
+      <ul id="pWhy"></ul>
+      <p class="sample" id="pSample">Showing sample parents. Replace them with yours.</p>
+    </div>
+    <div class="rows" id="pRows"></div>
+    <h3 style="margin:22px 0 8px">Your trainee</h3>
+    <div class="grid">
+      <label>Name (optional)<input id="t_name" data-k="parents.trainee.name" autocomplete="off"></label>
+      <label>Distance<select id="t_dist" data-k="distance">
+        <option value="sprint">Sprint</option><option value="mile">Mile</option>
+        <option value="medium">Medium</option><option value="long">Long</option></select></label>
+      <label>Distance aptitude<select id="t_distApt" data-k="parents.trainee.distApt"></select></label>
+      <label>Surface<select id="t_surface" data-k="parents.trainee.surface"><option value="turf">Turf</option><option value="dirt">Dirt</option></select></label>
+      <label>Surface aptitude<select id="t_surfApt" data-k="parents.trainee.surfApt"></select></label>
+      <label>Running style<select id="t_style" data-k="parents.trainee.style"><option value="front">Front runner</option><option value="pace">Pace chaser</option><option value="late">Late surger</option><option value="end">End closer</option></select></label>
+      <label>Style aptitude<select id="t_styleApt" data-k="parents.trainee.styleApt"></select></label>
+    </div>
+    <div class="needs" id="needs" style="margin-top:14px"></div>
+    <h3 style="margin:22px 0 0">Parent options</h3>
+    <div class="cands" id="cands"></div>
+    <div class="btns" style="margin-top:14px"><button type="button" class="go" id="addP">Add a parent</button></div>
   </div>
 </section>
 
@@ -330,6 +373,7 @@ function update(){
     <span class="bar"><i style="width:${Math.max(2,Math.min(100,r[1]/max*100))}%"></i></span><span class="s">${r[1]>=900?'—':r[1].toFixed(0)}</span></div>`).join('');
   $('tips').innerHTML=tips(S).map(t=>`<li>${t}</li>`).join('');
   $('sampleNote').style.display=S.sample?'':'none';
+  renderParentResult();
   const ev=S.events.map(t=>t.trim()?scoreEvent(parseFx(t),S):null);
   const bi=ev.reduce((b,v,i)=>v!==null&&(b<0||v>ev[b])?i:b,-1);
   ev.forEach((v,i)=>{$('evs'+i).textContent=v===null?'':(i===bi?'Best ':'')+v.toFixed(0);$('evr'+i).classList.toggle('win',i===bi&&ev.filter(x=>x!==null).length>1)});
@@ -514,10 +558,99 @@ $('sDone').addEventListener('click',closeSetup);
 addEventListener('keydown',e=>{if(e.key==='Escape'&&$('setup').classList.contains('open'))closeSetup()});
 const ro=new ResizeObserver(()=>{if($('setup').classList.contains('open'))layout()});ro.observe(view);
 
+/* ---------------- parents ---------------- */
+const APT=['G','F','E','D','C','B','A','S'];
+const PINKS=[['turf','Turf'],['dirt','Dirt'],['sprint','Sprint'],['mile','Mile'],['medium','Medium'],['long','Long'],
+  ['front','Front runner'],['pace','Pace chaser'],['late','Late surger'],['end','End closer']];
+const PINKNAME=Object.fromEntries(PINKS);
+const AFF={dd:['◎',1.3],o:['○',1.1],tri:['△',.9],'?':['?',1]};
+const BLUEW={speed:1,power:.8,guts:.3,wit:.5,stamina:{sprint:.3,mile:.45,medium:.75,long:1}};
+const blueW=(stat,dist)=>stat==='stamina'?BLUEW.stamina[dist]:BLUEW[stat];
+const blankP=n=>({name:n||'',borrowed:false,aff:'?',blue:'speed',blueS:'0',pink:'',pinkS:'0',green:'0',white:0,gpBlue:0,gpPink:0});
+function sampleParents(){
+  const mk=(o)=>({...blankP(),...o});
+  return {sample:true,trainee:{name:'',surface:'turf',surfApt:'A',distApt:'B',style:'pace',styleApt:'A'},
+    list:[mk({name:'Sample A',aff:'o',blue:'stamina',blueS:'3',pink:'medium',pinkS:'2',green:'1',white:6,gpBlue:3,gpPink:2}),
+          mk({name:'Sample B',aff:'dd',blue:'speed',blueS:'3',pink:'medium',pinkS:'1',green:'2',white:4,gpBlue:4}),
+          mk({name:'Sample C (borrowed)',borrowed:true,aff:'o',blue:'speed',blueS:'3',pink:'medium',pinkS:'3',green:'3',white:9,gpBlue:6,gpPink:3}),
+          mk({name:'Sample D',aff:'tri',blue:'power',blueS:'2',pink:'dirt',pinkS:'3',white:3})]};
+}
+/* How many steps an aptitude is below A (A and S need nothing). */
+const stepsToA=l=>Math.max(0,6-APT.indexOf(l));
+function needs(){
+  const t=S.parents.trainee;
+  return {[t.surface]:stepsToA(t.surfApt),[S.distance]:stepsToA(t.distApt),[t.style]:stepsToA(t.styleApt)};
+}
+function perPinkStar(kind,nd){
+  if(!(kind in nd))return .3;            /* an aptitude this run doesn't use */
+  const n=nd[kind];return n>=2?18:n===1?10:1.5;
+}
+function scorePair(a,b){
+  const nd=needs(),pink={},why=[];let blue=0,extra=0;
+  for(const p of [a,b]){const m=AFF[p.aff][1];
+    if(p.pink){pink[p.pink]=(pink[p.pink]||0)+(+p.pinkS+.5*(+p.gpPink||0))*m}
+    blue+=(+p.blueS+.5*(+p.gpBlue||0))*m*4*blueW(p.blue,S.distance);
+    extra+=(+p.green*2+(+p.white||0)*.8)*m}
+  let pv=0;for(const [k,st] of Object.entries(pink))pv+=Math.min(st,6)*perPinkStar(k,nd);
+  if(a.blue===b.blue&&+a.blueS+ +b.blueS>=6){blue+=6;why.push(`6★ ${cap(a.blue)} blue from the pair`)}
+  for(const [k,n] of Object.entries(nd))if(n>0){
+    const st=(a.pink===k?+a.pinkS:0)+(b.pink===k?+b.pinkS:0);
+    why.push(st?`${PINKNAME[k]} ${aptOf(k)}→A: ${st}★ pink`:`Nothing for ${PINKNAME[k]} (${aptOf(k)})`)}
+  const blues={};for(const p of [a,b])if(+p.blueS)blues[p.blue]=(blues[p.blue]||0)+ +p.blueS;
+  if(!why.some(w=>w.includes('blue from')))for(const [k,v] of Object.entries(blues))why.push(`${v}★ ${cap(k)} blue`);
+  why.push('Affinity '+AFF[a.aff][0]+' '+AFF[b.aff][0]);
+  return {s:pv+blue+extra,why};
+}
+function aptOf(k){const t=S.parents.trainee;return k===t.surface?t.surfApt:k===S.distance?t.distApt:t.styleApt}
+function renderParentResult(){
+  const L=S.parents.list,pairs=[];
+  for(let i=0;i<L.length;i++)for(let j=i+1;j<L.length;j++){
+    if(L[i].borrowed&&L[j].borrowed)continue;
+    pairs.push({i,j,...scorePair(L[i],L[j])})}
+  pairs.sort((x,y)=>y.s-x.s);
+  const nm=i=>L[i].name||'Parent '+(i+1);
+  if(!pairs.length){$('pName').textContent='Add at least two parents';$('pWhy').innerHTML='';$('pRows').innerHTML=''}
+  else{const b=pairs[0];$('pName').textContent='Best pair: '+nm(b.i)+' + '+nm(b.j);
+    $('pWhy').innerHTML=b.why.map(w=>`<li>${esc(w)}</li>`).join('');
+    const max=Math.max(1,pairs[0].s);
+    $('pRows').innerHTML=pairs.slice(0,6).map((p,k)=>`<div class="row${k?'':' top'}"><span>${esc(nm(p.i))} + ${esc(nm(p.j))}</span>
+      <span class="bar"><i style="width:${Math.max(2,p.s/max*100)}%"></i></span><span class="s">${p.s.toFixed(0)}</span></div>`).join('')}
+  $('pSample').style.display=S.parents.sample?'':'none';
+  const nd=needs();
+  $('needs').innerHTML=Object.entries(nd).map(([k,n])=>`<span class="${n?'need':''}">${PINKNAME[k]} ${aptOf(k)}${n?' – needs pink':' – fine'}</span>`).join('');
+}
+const esc=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const opts=(arr,cur)=>arr.map(([v,l])=>`<option value="${v}">${l}</option>`).join('');
+const STARS=[['0','None'],['1','1★'],['2','2★'],['3','3★']];
+function renderCands(){
+  $('cands').innerHTML=S.parents.list.map((p,i)=>`<div class="cand">
+    <div class="hd"><label>Name<input id="p${i}_name" data-k="parents.list.${i}.name" autocomplete="off"></label>
+      <button type="button" class="x" data-del="${i}" aria-label="Remove parent ${i+1}">Remove</button></div>
+    <div class="two"><label>Blue spark<select id="p${i}_blue" data-k="parents.list.${i}.blue">${opts(STATS.map(s=>[s,cap(s)]))}</select></label>
+      <label>Stars<select id="p${i}_blueS" data-k="parents.list.${i}.blueS">${opts(STARS)}</select></label></div>
+    <div class="two"><label>Pink spark<select id="p${i}_pink" data-k="parents.list.${i}.pink"><option value="">None</option>${opts(PINKS)}</select></label>
+      <label>Stars<select id="p${i}_pinkS" data-k="parents.list.${i}.pinkS">${opts(STARS)}</select></label></div>
+    <div class="three"><label>Green ★<select id="p${i}_green" data-k="parents.list.${i}.green">${opts(STARS)}</select></label>
+      <label>White sparks<input id="p${i}_white" data-k="parents.list.${i}.white" type="number" inputmode="numeric" min="0"></label>
+      <label>Affinity<select id="p${i}_aff" data-k="parents.list.${i}.aff">${opts(Object.entries(AFF).map(([k,v])=>[k,v[0]]))}</select></label></div>
+    <div class="two"><label>Grandparents' blue ★ (same stat)<input id="p${i}_gpBlue" data-k="parents.list.${i}.gpBlue" type="number" inputmode="numeric" min="0" max="6"></label>
+      <label>Grandparents' pink ★ (same kind)<input id="p${i}_gpPink" data-k="parents.list.${i}.gpPink" type="number" inputmode="numeric" min="0" max="6"></label></div>
+    <label class="h"><input type="checkbox" id="p${i}_borrowed" data-k="parents.list.${i}.borrowed">Borrowed from a friend (only one per run)</label>
+  </div>`).join('');
+  fillForm();
+}
+for(const id of ['t_distApt','t_surfApt','t_styleApt'])$(id).innerHTML=opts([...APT].reverse().map(a=>[a,a]));
+$('addP').addEventListener('click',()=>{S.parents.list.push(blankP());S.parents.sample=false;renderCands();update();
+  $('p'+(S.parents.list.length-1)+'_name').focus()});
+$('cands').addEventListener('click',e=>{const d=e.target.closest('[data-del]');if(!d)return;
+  S.parents.list.splice(+d.dataset.del,1);S.parents.sample=false;renderCands();update()});
+document.addEventListener('input',e=>{if(e.target.dataset?.k?.startsWith('parents.'))S.parents.sample=false},true);
+
 /* ---------------- start ---------------- */
 function start(d){
   S=d?.S||store.get('uma-state')||sample();
-  const base=sample();S.flags={...base.flags,...S.flags};S.events=S.events||base.events;
+  const base=sample();S.flags={...base.flags,...S.flags};S.events=S.events||base.events;S.parents=S.parents||sampleParents();
+  renderCands();
   for(const n of STATS)S.trainings[n]={...blankTr(),...S.trainings?.[n]};
   fillForm();update();showRegStatus();
   window.claude?.hot?.snapshot?.(()=>({S}));

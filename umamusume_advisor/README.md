@@ -84,3 +84,13 @@ the browser. Text is read on the phone with Tesseract.js, so nothing is uploaded
 
 To run it yourself, download the OCR files once with `web/get_ocr_files.sh`, then
 serve the folder, for example `python3 -m http.server` inside `web/`.
+
+### Parents (legacy) picker
+
+The web page's **Parents** section ranks pairs of parents for your current trainee.
+Enter the trainee's distance, surface and running style aptitudes, then each parent
+you could pick: its blue and pink sparks with stars, green stars, how many white sparks,
+the affinity symbol the game shows (◎ ○ △), grandparents' matching stars, and whether
+it's borrowed from a friend (only one per run). It picks the pair that fixes weak
+aptitudes with pink sparks first, then stacks blue sparks your distance needs.
+Affinity isn't calculated (that needs the game's hidden data); use the game's symbol.
