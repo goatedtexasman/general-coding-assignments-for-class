@@ -13,7 +13,8 @@ when installing.
 
 In the window:
 
-1. Type your **Trainee**'s name and pick it from the list: it shows its aptitudes and
+1. Click **Trainee** to open the list of every trainee, type to narrow it down, and
+   double-click yours (or press Enter): it shows its aptitudes and
    growth bonuses, and *Distance: from trainee* aims your stats at its best distance
    (with two best, such as Mile A and Medium A, it aims between them). The trainee list
    comes from GameTora and downloads the first time. You can still set Distance by

@@ -161,12 +161,11 @@ class App:
         who.pack(fill="x", padx=8, pady=(6, 0))
         ttk.Label(who, text="Trainee").pack(side="left")
         self.trainee_var = tk.StringVar(value=uma_chars.label(self.trainee) if self.trainee else "")
-        self.trainee_box = ttk.Combobox(who, textvariable=self.trainee_var, width=40)
+        self.trainee_box = ttk.Button(who, command=self.open_trainee_list, width=42)
         self.trainee_box.pack(side="left", padx=4)
-        self.trainee_box.bind("<KeyRelease>", self.trainee_typed)
-        self.trainee_box.bind("<<ComboboxSelected>>", lambda e: self.trainee_picked())
-        self.trainee_box.bind("<Return>", lambda e: self.trainee_picked())
-        ttk.Label(who, text="type a name, then pick", foreground="#888").pack(side="left")
+        self.trainee_var.trace_add("write", lambda *a: self.trainee_box.config(
+            text=(self.trainee_var.get() or "Choose your trainee…") + "  ▾"))
+        self.trainee_var.set(self.trainee_var.get())
         self.trainee_info = ttk.Label(self.root, foreground="#555", justify="left")
         self.trainee_info.pack(fill="x", padx=8)
         top = ttk.Frame(self.root)
@@ -582,22 +581,74 @@ class App:
             return self.dist_choice
         return uma_chars.distance_key(self.trainee) if self.trainee else "medium"
 
-    def trainee_typed(self, event=None):
-        if event is not None and event.keysym in ("Return", "Up", "Down", "Escape"):
+    def open_trainee_list(self):
+        """A list of every trainee; type to narrow it down, double-click or Enter to pick."""
+        if not uma_chars.have_file():
+            messagebox.showinfo("Trainee", "The trainee list is still downloading. "
+                                           "Try again in a moment.")
             return
-        found = uma_chars.search(self.trainee_var.get())[:30]
-        self.trainee_matches = found
-        self.trainee_box.config(values=[uma_chars.label(c) for c in found])
+        w = tk.Toplevel(self.root)
+        w.title("Choose your trainee")
+        w.transient(self.root)
+        w.geometry(f"+{self.trainee_box.winfo_rootx()}+{self.trainee_box.winfo_rooty() + 28}")
+        q = tk.StringVar()
+        row = ttk.Frame(w)
+        row.pack(fill="x", padx=8, pady=(8, 4))
+        ttk.Label(row, text="Search").pack(side="left")
+        entry = ttk.Entry(row, textvariable=q, width=30)
+        entry.pack(side="left", fill="x", expand=True, padx=4)
+        japan = tk.BooleanVar(value=False)
+        ttk.Checkbutton(row, text="Japan too", variable=japan,
+                        command=lambda: fill()).pack(side="left")
+        frame = ttk.Frame(w)
+        frame.pack(fill="both", expand=True, padx=8, pady=(0, 8))
+        lb = tk.Listbox(frame, width=48, height=18, activestyle="dotbox")
+        sb = ttk.Scrollbar(frame, command=lb.yview)
+        lb.config(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        lb.pack(side="left", fill="both", expand=True)
+        shown = []
 
-    def trainee_picked(self):
-        text = self.trainee_var.get().strip().lower()
-        found = getattr(self, "trainee_matches", None) or uma_chars.search(text)
-        c = next((c for c in found if uma_chars.label(c).lower() == text), None) or \
-            (found[0] if len(found) == 1 else None)
-        if not c:
-            self.trainee_typed()
-            self.trainee_box.event_generate("<Down>")    # show the matches to pick from
-            return
+        def fill():
+            shown[:] = uma_chars.search(q.get(), not japan.get())
+            lb.delete(0, "end")
+            for c in shown:
+                lb.insert("end", uma_chars.label(c))
+            if shown:
+                lb.selection_set(0)
+                lb.activate(0)
+
+        def pick(event=None):
+            sel = lb.curselection()
+            if not sel:
+                return
+            self.set_trainee(shown[sel[0]])
+            w.destroy()
+
+        def move(step):
+            sel = lb.curselection()
+            i = min(max((sel[0] if sel else -1) + step, 0), len(shown) - 1)
+            lb.selection_clear(0, "end")
+            lb.selection_set(i)
+            lb.activate(i)
+            lb.see(i)
+            return "break"
+        q.trace_add("write", lambda *a: fill())
+        entry.bind("<Return>", pick)
+        entry.bind("<Down>", lambda e: move(1))
+        entry.bind("<Up>", lambda e: move(-1))
+        lb.bind("<Double-Button-1>", pick)
+        lb.bind("<Return>", pick)
+        w.bind("<Escape>", lambda e: w.destroy())
+        fill()
+        if self.trainee in shown:
+            i = shown.index(self.trainee)
+            lb.selection_clear(0, "end")
+            lb.selection_set(i)
+            lb.see(i)
+        entry.focus_set()
+
+    def set_trainee(self, c):
         self.trainee, self.trainee_id = c, c["id"]
         self.trainee_var.set(uma_chars.label(c))
         if self.dist_choice != AUTO_DIST:
