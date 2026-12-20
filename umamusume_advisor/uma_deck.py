@@ -31,6 +31,9 @@ SIG_SIZE = 8            # portrait signature: 8x8 colour pixels
 MATCH_DIST = 28         # mean colour difference (0-255) to call two pictures the same card
 SAME_PICTURE = 20       # closer than this = the same unknown picture seen again
 
+# Cards whose Global name differs from GameTora's: also found by these names.
+ALSO_CALLED = {30137: "Progenitors and Guides"}
+
 _cards: list | None = None
 _by_id: dict = {}
 source_note = ""
@@ -87,7 +90,8 @@ def search(query: str, kind: str = "", global_only: bool = True, skip=()) -> lis
             continue
         if c["id"] in skip:
             continue
-        if q and q not in (c["n"] + " " + c.get("t", "")).lower():
+        if q and q not in (c["n"] + " " + c.get("t", "") + " "
+                           + ALSO_CALLED.get(c["id"], "")).lower():
             continue
         out.append(c)
     return out
