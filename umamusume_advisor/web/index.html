@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Uma training advisor</title>
-<meta name="claude:search" content="A phone-friendly helper for Umamusume Career mode that ranks each turn's options: the five trainings, rest, recreation, infirmary and races. Add screenshots of the training screen and it reads the stat gains, failure rate, energy, mood and support card bond bars with on-device text recognition, or type the numbers in. Shows the best choice as a ranked bar list on a turf-green header, plus an event choice picker and a parent (legacy) picker that ranks pairs of parents by their blue, pink, green and white sparks, aptitude needs and affinity.">
+<meta name="claude:search" content="A phone-friendly helper for Umamusume Career mode that ranks each turn's options: the five trainings, rest, recreation, infirmary and races. Add a screen recording or screenshots of the training screen and it reads the stat gains, failure rate, energy, mood and support card bond bars with on-device text recognition, or type the numbers in. Shows the best choice as a ranked bar list on a turf-green header, plus an event choice picker and a parent (legacy) picker that ranks pairs of parents by their blue, pink, green and white sparks, aptitude needs and affinity.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;700;800&display=swap" rel="stylesheet">
@@ -132,9 +132,9 @@ button.x{padding:0 14px}
 <section class="band">
   <div class="wrap">
     <h2>Read screenshots</h2>
-    <p class="lead">On the Training screen, tap each training and take a screenshot, so you have up to 5. Add them all here at once. The first time, set up boxes so it knows where the numbers are.</p>
+    <p class="lead"><b>Fastest:</b> start a screen recording, tap through the trainings on the Training screen (about a second each), stop, then add the one video here. Screenshots work too. The first time, set up boxes so it knows where the numbers are.</p>
     <div class="btns">
-      <label class="filebtn" for="shots">Add screenshots<input id="shots" type="file" accept="image/*" multiple></label>
+      <label class="filebtn" for="shots">Add recording or screenshots<input id="shots" type="file" accept="image/*,video/*" multiple></label>
       <button id="setupBtn" type="button">Set up boxes</button>
     </div>
     <p id="status">Boxes not set up yet.</p>
@@ -487,10 +487,51 @@ async function readShot(w,img,first){
   for(let i=1;i<=6;i++)if(REG['card'+i]){const c=readCard(regionCanvas(img,REG['card'+i]));if(c.present)r.cards.push(c)}
   r.training=inferTraining(r.gains);return r;
 }
+/* Screen recordings: step through the video and keep one frame each time the
+   gain numbers change and then hold still (a new training was tapped). */
+const isVid=f=>/^video\//.test(f.type)||/\.(mov|mp4|m4v|webm)$/i.test(f.name);
+async function openVideo(file){
+  const v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';
+  v.src=URL.createObjectURL(file);
+  await new Promise((ok,bad)=>{v.onloadeddata=ok;v.onerror=()=>bad(new Error('Couldn’t open the video'))});
+  try{await v.play();v.pause()}catch(e){} /* lets iPhone Safari draw frames */
+  return v;
+}
+function seekTo(v,t){return new Promise(ok=>{let done=false;const fin=()=>{if(done)return;done=true;v.removeEventListener('seeked',fin);ok()};
+  v.addEventListener('seeked',fin);v.currentTime=t;setTimeout(fin,3000)})}
+function grab(v){const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;
+  c.getContext('2d',{willReadFrequently:true}).drawImage(v,0,0);return c}
+function signature(c){
+  const out=[];
+  for(const k of [...STATS.map(s=>'gain_'+s),'gain_skill','fail'])if(REG[k]){
+    const t=document.createElement('canvas');t.width=24;t.height=8;const x=t.getContext('2d',{willReadFrequently:true});
+    x.drawImage(regionCanvas(c,REG[k]),0,0,24,8);const d=x.getImageData(0,0,24,8).data,g=[];
+    for(let i=0;i<d.length;i+=4)g.push((d[i]+d[i+1]+d[i+2])/3);out.push(g)}
+  return out;
+}
+/* Biggest change in any one box, so a single number changing still counts. */
+const sigDiff=(a,b)=>{if(!a||!b||a.length!==b.length)return 255;let m=0;
+  a.forEach((g,k)=>{let t=0;for(let i=0;i<g.length;i++)t+=Math.abs(g[i]-b[k][i]);m=Math.max(m,t/g.length)});return m};
+async function* videoFrames(file,onProg){
+  const v=await openVideo(file);let dur=v.duration;if(!isFinite(dur)||dur<=0)dur=60;
+  let prev=null,used=null;
+  try{for(let t=.05;t<dur;t+=.25){
+    await seekTo(v,t);if(v.currentTime<t-1)break;onProg(t/dur);
+    const c=grab(v),sig=signature(c);
+    if(sigDiff(sig,prev)<3.5&&sigDiff(sig,used)>5){used=sig;yield {img:c,label:`Video at ${t.toFixed(1)} s`}}
+    prev=sig}}
+  finally{URL.revokeObjectURL(v.src)}
+}
+async function* imageFrames(file,i){yield {img:await loadImg(file),label:'Screenshot '+(i+1)}}
+async function firstImage(file){
+  if(!isVid(file))return (await loadImg(file)).src;
+  const v=await openVideo(file);await seekTo(v,Math.min(v.duration||1,60)/2);
+  const url=grab(v).toDataURL('image/jpeg',.9);URL.revokeObjectURL(v.src);return url;
+}
 function setStatus(t,bad){$('status').textContent=t;$('status').classList.toggle('bad',!!bad)}
 function prog(f){$('prog').style.display=f===null?'none':'block';$('prog').firstChild.style.width=((f||0)*100)+'%'}
 const regCount=()=>Object.keys(REG).length;
-function showRegStatus(){setStatus(regCount()?`Boxes set up (${regCount()} of ${STEPS.length}). Add screenshots to read them.`:'Boxes not set up yet. Add a training screenshot, then tap “Set up boxes”.')}
+function showRegStatus(){setStatus(regCount()?`Boxes set up (${regCount()} of ${STEPS.length}). Add a recording or screenshots to read them.`:'Boxes not set up yet. Add a training screenshot or recording, then tap “Set up boxes”.')}
 
 let lastFiles=[];
 $('shots').addEventListener('change',async e=>{
@@ -499,23 +540,29 @@ $('shots').addEventListener('change',async e=>{
   try{
     setStatus('Loading the text reader. The first time downloads about 10 MB…');prog(0);
     const w=await getWorker((s,p)=>{setStatus('Loading the text reader: '+s+'…');prog(p)});
-    const log=[],seen=[];
+    const log=[],seen=new Set();let gotBase=false;
     for(const n of STATS)S.trainings[n]=blankTr(); /* a new batch is a new turn */
     for(let i=0;i<files.length;i++){
-      setStatus(`Reading screenshot ${i+1} of ${files.length}…`);prog(i/files.length);
-      const r=await readShot(w,await loadImg(files[i]),i===0);
-      if(i===0){if(r.turn)S.turn=r.turn;if(r.mood)S.mood=r.mood;if(r.energy!=null&&REG.energy)S.energy=r.energy;Object.assign(S.stats,r.stats)}
-      if(r.training){const tr=S.trainings[r.training];
-        Object.assign(tr,{on:true,gains:r.gains,fail:r.fail??0,building:r.cards.filter(c=>!c.bonded).length,rainbows:0,hint:r.cards.some(c=>c.hint)});
-        seen.push(cap(r.training))}
-      log.push(`Screenshot ${i+1}: ${r.training?cap(r.training)+' training':'no training gains found'}\n`+
-        Object.entries(r.raw).map(([k,v])=>`  ${k}: ${JSON.stringify(v)}`).join('\n')+
-        `\n  cards: ${r.cards.length} found, ${r.cards.filter(c=>!c.bonded).length} not orange, hint ${r.cards.some(c=>c.hint)?'yes':'no'}`);
+      const f=files[i],vid=isVid(f),what=files.length>1?` ${i+1} of ${files.length}`:'';
+      setStatus((vid?'Scanning video':'Reading screenshot')+what+'…');prog(i/files.length);
+      const frames=vid?videoFrames(f,p=>{setStatus(`Scanning video${what}: ${Math.round(p*100)}%`);prog((i+p)/files.length)}):imageFrames(f,i);
+      for await(const {img,label} of frames){
+        const r=await readShot(w,img,!gotBase);
+        if(!gotBase&&(r.training||!vid)){gotBase=true;
+          if(r.turn)S.turn=r.turn;if(r.mood)S.mood=r.mood;if(r.energy!=null&&REG.energy)S.energy=r.energy;Object.assign(S.stats,r.stats||{})}
+        if(r.training){const tr=S.trainings[r.training];
+          Object.assign(tr,{on:true,gains:r.gains,fail:r.fail??0,building:r.cards.filter(c=>!c.bonded).length,rainbows:0,hint:r.cards.some(c=>c.hint)});
+          seen.add(cap(r.training))}
+        if(r.training||!vid)log.push(`${label}: ${r.training?cap(r.training)+' training':'no training gains found'}\n`+
+          Object.entries(r.raw).map(([k,v])=>`  ${k}: ${JSON.stringify(v)}`).join('\n')+
+          `\n  cards: ${r.cards.length} found, ${r.cards.filter(c=>!c.bonded).length} not orange, hint ${r.cards.some(c=>c.hint)?'yes':'no'}`);
+      }
     }
+    if(!log.length)log.push('No frames with training gains were found.');
     $('log').textContent=log.join('\n\n');S.sample=false;fillForm();update();prog(null);
-    setStatus(seen.length?`Read ${seen.join(', ')}. Check the numbers below, then see the best choice at the top.`:
-      'Couldn’t find training gains. Open “What it read” and redo any boxes that look wrong.',!seen.length);
-    if(seen.length)$('best').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+    setStatus(seen.size?`Read ${[...seen].join(', ')}. Check the numbers below, then see the best choice at the top.`:
+      'Couldn’t find training gains. Open “What it read” and redo any boxes that look wrong.',!seen.size);
+    if(seen.size)$('best').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
   }catch(err){prog(null);setStatus('Reading failed: '+err.message,true)}
 });
 
@@ -524,8 +571,9 @@ let step=0,cur=null,zoom=1,drawMode=true,drag=null;
 const pic=$('pic'),view=$('view');
 function openSetup(file){
   if(!file){setStatus('Add a Training screen screenshot first. Setup opens with it.',true);$('shots').click();return}
-  loadImg(file).then(img=>{$('picImg').src=img.src;step=0;cur=REG[STEPS[0][0]]||null;
-    $('setup').classList.add('open');document.body.style.overflow='hidden';layout();showStep()});
+  firstImage(file).then(src=>{$('picImg').src=src;step=0;cur=REG[STEPS[0][0]]||null;
+    $('setup').classList.add('open');document.body.style.overflow='hidden';layout();showStep()})
+    .catch(err=>setStatus('Couldn’t open that file: '+err.message,true));
 }
 $('setupBtn').addEventListener('click',()=>openSetup(lastFiles[0]));
 function layout(){pic.style.width=(view.clientWidth*zoom)+'px';drawBoxes()}
@@ -553,7 +601,7 @@ $('sBack').addEventListener('click',()=>go(-1));
 $('sMode').addEventListener('click',()=>{drawMode=!drawMode;pic.classList.toggle('draw',drawMode);$('sMode').textContent='Mode: '+(drawMode?'draw':'scroll')});
 $('sZoom').addEventListener('click',()=>{zoom=zoom===1?2:zoom===2?3:1;$('sZoom').textContent='Zoom '+zoom+'×';layout()});
 function closeSetup(){$('setup').classList.remove('open');document.body.style.overflow='';showRegStatus();
-  if(lastFiles.length&&regCount())setStatus(`Boxes saved (${regCount()}). Add your screenshots again to read them.`)}
+  if(lastFiles.length&&regCount())setStatus(`Boxes saved (${regCount()}). Add your recording or screenshots again to read them.`)}
 $('sDone').addEventListener('click',closeSetup);
 addEventListener('keydown',e=>{if(e.key==='Escape'&&$('setup').classList.contains('open'))closeSetup()});
 const ro=new ResizeObserver(()=>{if($('setup').classList.contains('open'))layout()});ro.observe(view);

@@ -82,6 +82,10 @@ Then add them all to the page at once. The first time, tap **Set up boxes** and
 drag a box over each number on one of your screenshots. The boxes are saved in
 the browser. Text is read on the phone with Tesseract.js, so nothing is uploaded.
 
+Faster than screenshots: start a screen recording, tap through the trainings (about
+a second each), stop, and add the one video. The page steps through it, keeps a frame
+each time the gain numbers change and settle, and reads those frames.
+
 To run it yourself, download the OCR files once with `web/get_ocr_files.sh`, then
 serve the folder, for example `python3 -m http.server` inside `web/`.
 
