@@ -203,5 +203,68 @@ class ScreenReadTests(unittest.TestCase):
         scr.render(sess, clear=False)
 
 
+def fake_training_screen():
+    """A desktop with a game window showing a training screen. The stat words
+    also appear on the training buttons, like in the real game."""
+    img = Image.new("RGB", (1600, 1000), (35, 40, 50))
+    d = ImageDraw.Draw(img)
+    gx, gy = 450, 30
+    d.rectangle((gx, gy, gx + 700, gy + 950), fill=(248, 244, 236))
+    f, fs, fb = _font(26), _font(22), _font(30)
+
+    def put(x, y, t, c=(80, 60, 40), ft=f):
+        d.text((gx + x, gy + y), t, font=ft, fill=c)
+
+    put(20, 20, "Classic Year Late Apr")
+    put(20, 80, "Energy", ft=fs)
+    d.rectangle((gx + 120, gy + 82, gx + 500, gy + 104), fill=(205, 205, 205))
+    d.rectangle((gx + 120, gy + 82, gx + 356, gy + 104), fill=(60, 150, 240))
+    put(530, 78, "GOOD", (240, 120, 40), fb)
+    names = ["Speed", "Stamina", "Power", "Guts", "Wit"]
+    for i, (n, v) in enumerate(zip(names, ["523", "381", "410", "220", "305"])):
+        x = 30 + i * 110
+        if n in ("Speed", "Power"):
+            put(x + 20, 560, "+14" if n == "Speed" else "+6", (240, 110, 20))
+        put(x, 600, n, (90, 90, 90), fs)
+        put(x + 10, 636, v)
+        bx = 30 + i * 125
+        d.ellipse((gx + bx, gy + 800, gx + bx + 105, gy + 905), fill=(120, 170, 230))
+        put(bx + 12, 912, n, (60, 60, 60), _font(18))
+    put(580, 600, "Skill Pts", (90, 90, 90), fs)
+    put(600, 636, "245")
+    put(600, 560, "+3", (240, 110, 20))
+    put(40, 760, "Failure 8%", (40, 120, 220), fs)
+    for i, (bar, hint) in enumerate([((245, 150, 30), True), ((70, 130, 240), False),
+                                     ((60, 200, 90), False)]):
+        x, y = 600, 140 + i * 120
+        d.rectangle((gx + x, gy + y, gx + x + 80, gy + y + 85), fill=(185, 170, 200))
+        d.rectangle((gx + x + 2, gy + y + 92, gx + x + 78, gy + y + 104), fill=bar)
+        if hint:
+            d.ellipse((gx + x, gy + y, gx + x + 20, gy + y + 20), fill=(230, 30, 30))
+    return img
+
+
+@unittest.skipUnless(HAVE_OCR, "rapidocr not installed")
+class AutoSetupTests(unittest.TestCase):
+    def test_finds_boxes_without_drawing(self):
+        import uma_autosetup as auto
+        img = fake_training_screen()
+        regions, notes = auto.locate(img)
+        self.assertEqual(notes, [])
+        cfg = {"game": [0, 0, img.width, img.height], "regions": regions,
+               "tuning": dict(scr.DEFAULT_TUNING)}
+        r = scr.read_screen(img, cfg)
+        self.assertEqual(r["turn"], 32)
+        self.assertEqual(r["mood"], "good")
+        self.assertAlmostEqual(r["energy"], 62, delta=3)
+        self.assertEqual(r["stats"], {"speed": 523, "stamina": 381, "power": 410,
+                                      "guts": 220, "wit": 305})
+        self.assertEqual(r["gains"], {"speed": 14, "stamina": 0, "power": 6,
+                                      "guts": 0, "wit": 0, "skill": 3})
+        self.assertEqual(r["fail"], 8)
+        self.assertEqual([(c["bonded"], c["hint"]) for c in r["cards"]],
+                         [(True, True), (False, False), (False, False)])
+
+
 if __name__ == "__main__":
     unittest.main()

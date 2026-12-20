@@ -9,7 +9,8 @@ or presses anything in the game.
 
 Setup (once):
     pip install -r requirements.txt
-    python uma_screen.py calibrate         # draw boxes over the game's numbers
+    python uma_screen.py autosetup         # find the boxes by itself (game on Training)
+    python uma_screen.py calibrate         # ...or draw the boxes by hand
 
 Every career:
     python uma_screen.py watch --distance medium
@@ -93,7 +94,8 @@ DEFAULT_TUNING = {
 
 def load_config() -> dict:
     if not os.path.exists(CONFIG_FILE):
-        sys.exit("No regions.json yet. Run:  python uma_screen.py calibrate")
+        sys.exit("No regions.json yet. Open Training in the game, tap a training, then run:\n"
+                 "  python uma_screen.py autosetup      (or 'calibrate' to draw boxes by hand)")
     with open(CONFIG_FILE) as f:
         cfg = json.load(f)
     tuning = dict(DEFAULT_TUNING)
@@ -298,6 +300,31 @@ def read_card(img: Image.Image, tuning: dict) -> dict:
             "colour": round(float(colourful.mean()), 3), "red": round(float(red.mean()), 3)}
 
 
+def trim_to_text(img: Image.Image) -> Image.Image:
+    """Cut a wide strip down to its main cluster of non-background columns.
+    The failure bubble moves with the selected button, so its box is a wide strip;
+    OCR reads a short crop around the text far better than a long empty one."""
+    arr = np.array(img.convert("RGB")).astype(int)
+    h, w = arr.shape[:2]
+    if w < 3 * h:
+        return img
+    bg = np.median(arr.reshape(-1, 3), axis=0)
+    cols = (np.abs(arr - bg).sum(axis=2) > 90).any(axis=0)
+    idx = np.nonzero(cols)[0]
+    if idx.size == 0:
+        return img
+    # Group columns, allowing gaps (spaces between words) up to the strip height.
+    groups, start, prev = [], idx[0], idx[0]
+    for x in idx[1:]:
+        if x - prev > h:
+            groups.append((start, prev))
+            start = x
+        prev = x
+    groups.append((start, prev))
+    a, b = max(groups, key=lambda g: g[1] - g[0])
+    return img.crop((max(0, a - h // 2), 0, min(w, b + h // 2 + 1), h))
+
+
 def fragment_colour(img: Image.Image) -> str:
     """Grandmasters fragment colour in a crop: 'red', 'blue', 'yellow' or '' for none."""
     hue, sat, val = _hsv(np.array(img.convert("RGB")))
@@ -373,7 +400,13 @@ def read_screen(game: Image.Image, cfg: dict, raw: dict | None = None) -> dict:
             out["stats"][s] = v
         out["gains"][s] = parse_gain(text(f"gain_{s}"))
     out["gains"]["skill"] = parse_gain(text("gain_skill"))
-    out["fail"] = parse_fail(text("fail"))
+    if "fail" in reg:
+        t = ocr(trim_to_text(crop(game, reg["fail"])))
+        if raw is not None:
+            raw["fail"] = t
+        out["fail"] = parse_fail(t)
+    else:
+        out["fail"] = None
     for i in range(1, CARD_SLOTS + 1):
         name = f"card{i}"
         if name in reg:
@@ -393,9 +426,11 @@ def read_screen(game: Image.Image, cfg: dict, raw: dict | None = None) -> dict:
 # --------------------------------------------------------------------------- #
 
 def calibrate(image_path: str | None, delay: int, master=None, on_done=None,
-              shot: Image.Image | None = None) -> None:
+              shot: Image.Image | None = None, only: list[str] | None = None) -> None:
     """Draw the boxes. With `master` (the GUI), opens as a child window and calls
-    on_done(saved) when closed instead of running its own main loop."""
+    on_done(saved) when closed instead of running its own main loop.
+    With `only`, draws just those boxes on `shot` (a picture of the game area
+    alone) and keeps every other box from regions.json."""
     try:
         import tkinter as tk
         from PIL import ImageTk
@@ -432,6 +467,11 @@ def calibrate(image_path: str | None, delay: int, master=None, on_done=None,
     steps = [("game", "the WHOLE game area (everything the game draws)")] + REGION_HELP
     state = {"i": 0, "start": None, "rect": None, "box": None}
     result = {"regions": {}}
+    if only and old.get("game"):
+        helps = dict(REGION_HELP)
+        steps = [(n, helps.get(n, n)) for n in only]
+        result = {"regions": dict(old.get("regions", {})), "game": old["game"],
+                  "frame": [0, 0, shot.width, shot.height]}
 
     def show():
         name, desc = steps[state["i"]]
@@ -468,7 +508,7 @@ def calibrate(image_path: str | None, delay: int, master=None, on_done=None,
         if name == "game":
             result["game"] = [int(x), int(y), int(w), int(h)]
         else:
-            gx, gy, gw, gh = result["game"]
+            gx, gy, gw, gh = result.get("frame", result.get("game"))
             result["regions"][name] = [round((x - gx) / gw, 5), round((y - gy) / gh, 5),
                                        round(w / gw, 5), round(h / gh, 5)]
         canvas.create_text(state["box"][0] + 2, state["box"][1] - 8, text=name,
@@ -484,6 +524,8 @@ def calibrate(image_path: str | None, delay: int, master=None, on_done=None,
         if saved:
             cfg = {"game": result["game"], "regions": result["regions"],
                    "tuning": old.get("tuning", DEFAULT_TUNING)}
+            if "frame" in result:          # only some boxes redrawn: keep window tracking
+                cfg.update({k: old[k] for k in ("window", "auto") if k in old})
             save_config(cfg)
         root.destroy()
         if on_done:
@@ -690,7 +732,7 @@ def watch(distance: str, interval: float, scenario: str = "ura") -> None:
     previous = None
     try:
         while not stop.is_set():
-            reading = read_screen(grab_screen(cfg["game"]), cfg)
+            reading = read_screen(grab_game(cfg), cfg)
             # Only trust a reading once two frames in a row agree, so frames
             # caught mid-animation are ignored.
             key = json.dumps(reading, sort_keys=True)
@@ -715,6 +757,17 @@ def load_game_image(image_path: str | None, cfg: dict) -> Image.Image:
     if image_path:
         x, y, w, h = cfg["game"]
         return Image.open(image_path).convert("RGB").crop((x, y, x + w, y + h))
+    return grab_game(cfg)
+
+
+def grab_game(cfg: dict) -> Image.Image:
+    """Screenshot of the game. If it was found by its window, follow the window
+    wherever it has moved to (boxes are fractions, so resizing is fine too)."""
+    if cfg.get("window"):
+        import uma_autosetup
+        box = uma_autosetup.find_game_window(cfg["window"])
+        if box:
+            cfg["game"] = box
     return grab_screen(cfg["game"])
 
 
@@ -765,11 +818,17 @@ def main() -> None:
     o.add_argument("--image")
     o.add_argument("--distance", default="medium", choices=list(adv.TARGETS))
     o.add_argument("--scenario", default="ura", choices=["ura", "gm"])
+    sub.add_parser("autosetup", help="find the boxes automatically (no drawing)").add_argument(
+        "--image", help="use a saved screenshot instead of the live screen")
     d = sub.add_parser("debug", help="show what each box reads")
     d.add_argument("--image")
     a = p.parse_args()
 
-    if a.cmd == "calibrate":
+    if a.cmd == "autosetup":
+        import uma_autosetup
+        img = Image.open(a.image).convert("RGB") if a.image else None
+        print(uma_autosetup.auto_setup(img)[1])
+    elif a.cmd == "calibrate":
         calibrate(a.image, a.delay)
     elif a.cmd == "watch":
         watch(a.distance, a.interval, a.scenario)

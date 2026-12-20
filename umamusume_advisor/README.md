@@ -14,9 +14,15 @@ when installing.
 In the window:
 
 1. Pick your **Distance** and **Scenario**.
-2. **Set up boxes** (once): open the game's Training screen. Choose Yes to screenshot
-   the screen in 5 seconds, or No to use a saved screenshot. Then drag a box over each
-   thing it asks for: Enter accepts a box, S skips one, Esc saves.
+2. In the game, open **Training** and tap one training so its `+NN` gains show.
+   Press **Start**. The first time, it finds the boxes by itself: it reads every word
+   on the screen ("Classic Year", "Energy", "Speed", "+14", "Failure 8%"...) and places
+   the boxes from them. On Windows it finds the game window and follows it if you move it.
+   Keep the advisor window beside the game, not on top of it.
+   - **Find boxes** does this again any time (e.g. after changing the game's window size
+     a lot, or if reads look wrong).
+   - Anything it can't find (and the Grandmasters fragment boxes, which it never finds),
+     it offers to let you draw by hand. **Draw boxes…** lets you redraw just one box, or all.
 3. **Start**, then tap each training in the game. The green bar shows the best choice;
    the *Advice* tab ranks every option with reasons and tips.
 4. Tick the boxes in **This turn** (race available, bad status, ...). For Grandmasters,

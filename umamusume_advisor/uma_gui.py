@@ -10,7 +10,8 @@ Start it by double-clicking "Start Uma Advisor.bat" (Windows) or
     python uma_gui.py
 
 Buttons:
-  Set up boxes   draw boxes over the game's numbers (do this once)
+  Find boxes     find the game's numbers by itself (game on Training, one training tapped)
+  Draw boxes…    draw boxes by hand: only the ones it couldn't find, or all of them
   Check boxes    show what every box reads right now
   Start          read the game screen live and keep advising
 """
@@ -33,6 +34,7 @@ except SystemExit as e:          # uma_screen exits with a message if packages a
     sys.exit(1)
 
 import uma_advisor as adv
+import uma_autosetup as auto
 from PIL import Image
 
 SETTINGS_FILE = os.path.join(scr.HERE, ".uma_gui.json")
@@ -93,9 +95,10 @@ class App:
         btns.pack(fill="x", **pad)
         self.start_btn = ttk.Button(btns, text="▶ Start", command=self.toggle)
         self.start_btn.pack(side="left")
-        ttk.Button(btns, text="Set up boxes", command=self.setup).pack(side="left", padx=4)
-        ttk.Button(btns, text="Check boxes", command=self.check).pack(side="left")
-        ttk.Button(btns, text="Read a screenshot…", command=self.read_file).pack(side="left", padx=4)
+        ttk.Button(btns, text="Find boxes", command=self.find_boxes).pack(side="left", padx=4)
+        ttk.Button(btns, text="Draw boxes…", command=self.setup).pack(side="left")
+        ttk.Button(btns, text="Check boxes", command=self.check).pack(side="left", padx=4)
+        ttk.Button(btns, text="Read a screenshot…", command=self.read_file).pack(side="left")
         ttk.Button(btns, text="New turn", command=self.new_turn).pack(side="right")
 
         self.status = ttk.Label(self.root, foreground="#555", wraplength=540)
@@ -248,9 +251,63 @@ class App:
     def config_or_warn(self) -> dict | None:
         if not os.path.exists(scr.CONFIG_FILE):
             messagebox.showinfo("Umamusume advisor",
-                                "Set up the boxes first: press 'Set up boxes'.")
+                                "Find the boxes first: open Training in the game, tap one "
+                                "training, then press 'Find boxes'.")
             return None
         return scr.load_config()
+
+    def missing_boxes(self, cfg) -> list[str]:
+        """Boxes the advice needs that aren't set yet."""
+        reg = cfg.get("regions", {})
+        need = ["date", "mood", "energy", "fail", "gain_skill"] + \
+            [f"{k}_{s}" for k in ("stat", "gain") for s in adv.STATS]
+        if not any(k.startswith("card") for k in reg):
+            need += ["card1", "card2", "card3"]
+        if self.sess.scenario == "gm":
+            need += [n for n, _ in scr.REGION_HELP if n.startswith("gm_")]
+        return [n for n in need if n not in reg]
+
+    def find_boxes(self, then_start=False):
+        """Read every word on the training screen and place the boxes from them."""
+        if self.thread and self.thread.is_alive():
+            self.toggle()
+        self.set_status("Looking for the game… (keep it on the Training screen)")
+        self.root.withdraw()            # don't cover the game while looking
+        self.root.after(500, lambda: self._find_boxes(then_start))
+
+    def _find_boxes(self, then_start):
+        try:
+            cfg, report = auto.auto_setup()
+        except Exception as e:
+            cfg, report = None, f"Finding the boxes failed: {e}"
+        finally:
+            self.root.deiconify()
+        if not cfg:
+            self.set_status(report)
+            messagebox.showwarning("Find boxes", report)
+            return
+        missing = self.missing_boxes(cfg)
+        self.set_status(report.splitlines()[0] + (" Missing: " + ", ".join(missing) if missing else
+                                                  " All set."))
+        if missing and messagebox.askyesno(
+                "Find boxes", report + "\n\nDraw the missing boxes by hand now?\n"
+                + ", ".join(missing)):
+            self.draw_only(missing)
+            return
+        if then_start:
+            self.toggle()
+
+    def draw_only(self, names):
+        cfg = scr.load_config()
+        self.root.withdraw()
+        self.root.after(400, lambda: self._draw_only(cfg, names))
+
+    def _draw_only(self, cfg, names):
+        try:
+            shot = scr.grab_game(cfg)
+        finally:
+            self.root.deiconify()
+        scr.calibrate(None, 0, master=self.root, on_done=self.setup_done, shot=shot, only=names)
 
     def toggle(self):
         if self.thread and self.thread.is_alive():
@@ -258,9 +315,10 @@ class App:
             self.start_btn.config(text="▶ Start")
             self.set_status("Stopped.")
             return
-        cfg = self.config_or_warn()
-        if not cfg:
+        if not os.path.exists(scr.CONFIG_FILE):
+            self.find_boxes(then_start=True)
             return
+        cfg = scr.load_config()
         self.stop.clear()
         self.thread = threading.Thread(target=self.watch, args=(cfg,), daemon=True)
         self.thread.start()
@@ -272,7 +330,7 @@ class App:
         previous = None
         while not self.stop.is_set():
             try:
-                reading = scr.read_screen(scr.grab_screen(cfg["game"]), cfg)
+                reading = scr.read_screen(scr.grab_game(cfg), cfg)
             except Exception as e:      # keep the window alive; show the problem
                 self.message = f"Reading failed: {e}"
                 self.dirty.set()
@@ -288,8 +346,25 @@ class App:
     def setup(self):
         if self.thread and self.thread.is_alive():
             self.toggle()
+        if os.path.exists(scr.CONFIG_FILE):
+            cfg = scr.load_config()
+            missing = self.missing_boxes(cfg)
+            ans = messagebox.askyesnocancel(
+                "Draw boxes",
+                ("Draw only the missing boxes (" + ", ".join(missing) + ")?\n\n"
+                 if missing else "Every box is set. Redraw just one?\n\n")
+                + "Yes: " + ("draw just those." if missing else "pick which box.")
+                + "\nNo: redraw every box from scratch.")
+            if ans is None:
+                return
+            if ans:
+                if not missing:
+                    missing = self.pick_box()
+                if missing:
+                    self.draw_only(missing)
+                return
         ans = messagebox.askyesnocancel(
-            "Set up boxes",
+            "Draw boxes",
             "Open the game's TRAINING screen first.\n\n"
             "Yes: take a screenshot of the screen in 5 seconds.\n"
             "No: pick a saved screenshot instead.")
@@ -305,6 +380,26 @@ class App:
             if path:
                 scr.calibrate(None, 0, master=self.root, on_done=self.setup_done,
                               shot=Image.open(path))
+
+    def pick_box(self) -> list[str]:
+        """Ask which single box to redraw."""
+        w = tk.Toplevel(self.root)
+        w.title("Which box?")
+        names = [n for n, _ in scr.REGION_HELP
+                 if self.sess.scenario == "gm" or not n.startswith("gm_")]
+        lb = tk.Listbox(w, height=min(20, len(names)), selectmode="extended")
+        for n in names:
+            lb.insert("end", n)
+        lb.pack(fill="both", expand=True, padx=8, pady=8)
+        picked: list[str] = []
+
+        def ok():
+            picked.extend(names[i] for i in lb.curselection())
+            w.destroy()
+        ttk.Button(w, text="Draw these", command=ok).pack(pady=(0, 8))
+        w.grab_set()
+        self.root.wait_window(w)
+        return picked
 
     def _setup_from_screen(self):
         try:
@@ -325,13 +420,13 @@ class App:
 
     def _check(self, cfg, game=None):
         try:
-            game = game or scr.grab_screen(cfg["game"])
+            game = game or scr.grab_game(cfg)
         finally:
             self.root.deiconify()
         self.set_status("Reading every box…")
         self.root.update_idletasks()
         self.show_text("What each box reads", scr.debug_report(game, cfg))
-        self.set_status("Done. If a value is wrong, press 'Set up boxes' and draw that box tighter.")
+        self.set_status("Done. If a value is wrong, press 'Draw boxes…' and redraw just that box.")
 
     def read_file(self):
         cfg = self.config_or_warn()
@@ -418,6 +513,8 @@ class App:
 
     def quit(self):
         self.stop.set()
+        if self.thread and self.thread.is_alive():
+            self.thread.join(timeout=5)   # let a read in progress finish cleanly
         self.root.destroy()
 
 
