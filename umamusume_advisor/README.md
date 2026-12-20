@@ -1,4 +1,4 @@
-# Umamusume Training Advisor
+# T.W.E.R.K.A (Umamusume advisor)
 
 A helper for Career mode that ranks every option each turn: the 5 trainings,
 Rest, Recreation, Infirmary and Race. It can **read the game off your screen**
@@ -6,7 +6,7 @@ Rest, Recreation, Infirmary and Race. It can **read the game off your screen**
 
 ## Window app (easiest on PC)
 
-Double-click **`Start Uma Advisor.bat`** (Windows) or **`Start Uma Advisor.command`**
+Double-click **`Start T.W.E.R.K.A.bat`** (Windows) or **`Start T.W.E.R.K.A.command`**
 (Mac). The first time, it installs the packages it needs. You need Python from
 [python.org](https://www.python.org/downloads/); on Windows, tick "Add python.exe to PATH"
 when installing.

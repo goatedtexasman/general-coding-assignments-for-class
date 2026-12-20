@@ -459,7 +459,7 @@ def calibrate(image_path: str | None, delay: int, master=None, on_done=None,
             old = json.load(f)
 
     root = tk.Toplevel(master) if master is not None else tk.Tk()
-    root.title("Umamusume advisor - set up boxes")
+    root.title("T.W.E.R.K.A - set up boxes")
     sw, sh = root.winfo_screenwidth() * 0.92, root.winfo_screenheight() * 0.85
     scale = min(1.0, sw / shot.width, sh / shot.height)
     view = shot.resize((int(shot.width * scale), int(shot.height * scale)))

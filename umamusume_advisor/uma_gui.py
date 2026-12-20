@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-Umamusume advisor - window app
+T.W.E.R.K.A - window app
 ==============================
 
 The same screen reader as uma_screen.py, in a window instead of the terminal.
-Start it by double-clicking "Start Uma Advisor.bat" (Windows) or
-"Start Uma Advisor.command" (Mac), or run:
+Start it by double-clicking "Start T.W.E.R.K.A.bat" (Windows) or
+"Start T.W.E.R.K.A.command" (Mac), or run:
 
     python uma_gui.py
 
@@ -61,7 +61,7 @@ try:
 except SystemExit as e:          # uma_screen exits with a message if packages are missing
     root = tk.Tk()
     root.withdraw()
-    messagebox.showerror("Umamusume advisor", str(e))
+    messagebox.showerror("T.W.E.R.K.A", str(e))
     sys.exit(1)
 
 import uma_advisor as adv
@@ -141,7 +141,7 @@ class App:
 
     def __init__(self, root: tk.Tk):
         self.root = root
-        root.title("Umamusume advisor")
+        root.title("T.W.E.R.K.A")
         root.minsize(480, 420)
         st = load_settings()
         self.sess = scr.Session("medium", st.get("scenario", "ura"))
@@ -758,7 +758,7 @@ class App:
 
     def config_or_warn(self) -> dict | None:
         if not os.path.exists(scr.CONFIG_FILE):
-            messagebox.showinfo("Umamusume advisor",
+            messagebox.showinfo("T.W.E.R.K.A",
                                 "Find the boxes first: open Training in the game, tap one "
                                 "training, then press 'Find boxes'.")
             return None
@@ -1242,7 +1242,7 @@ def main():
         try:
             r = tk.Tk()
             r.withdraw()
-            messagebox.showerror("Umamusume advisor",
+            messagebox.showerror("T.W.E.R.K.A",
                                  "The advisor hit an error while opening. Press 'Check for "
                                  "updates' later, or send this to get it fixed (also saved "
                                  "in uma_error.log):\n\n" + text[-1500:])

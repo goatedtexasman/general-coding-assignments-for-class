@@ -1,5 +1,5 @@
 @echo off
-rem Double-click to open the Umamusume advisor window.
+rem Double-click to open the T.W.E.R.K.A window.
 cd /d "%~dp0"
 where py >nul 2>nul && (set PY=py) || (set PY=python)
 %PY% -c "import tkinter, mss, PIL, numpy, rapidocr" 2>nul || (
