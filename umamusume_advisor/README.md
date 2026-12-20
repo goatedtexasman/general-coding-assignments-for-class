@@ -1,9 +1,49 @@
 # Umamusume Training Advisor
 
-A command-line helper for Career mode. Each turn you type what the game shows you,
-and it ranks every option: the 5 trainings, Rest, Recreation, Infirmary and Race.
+A helper for Career mode that ranks every option each turn: the 5 trainings,
+Rest, Recreation, Infirmary and Race. It can **read the game off your screen**
+(`uma_screen.py`), or you can type the numbers in yourself (`uma_advisor.py`).
 
-## Run
+## Screen reader (no typing)
+
+Works with the game running on your PC (Steam version, or an emulator window).
+It only reads the screen; it never clicks anything in the game.
+
+1. Install (once):
+   ```
+   pip install -r requirements.txt
+   ```
+2. Calibrate (once, and again if you change the game's window size or position).
+   Open the game's **Training** screen, then run:
+   ```
+   python uma_screen.py calibrate
+   ```
+   After 5 seconds it takes a screenshot and opens a window. Drag a box around
+   each thing it asks for and press **Enter**. Press **S** to skip one. Draw the
+   whole game area first, then the date, mood, energy bar, the 5 stat numbers, where
+   the `+NN` gains appear, skill points, the "Failure %" area and the support card slots.
+3. Check it reads correctly:
+   ```
+   python uma_screen.py debug
+   ```
+   It prints what every box reads and saves the crops in `debug_crops/`. If a box
+   reads wrong, run calibrate again and draw that box more tightly.
+4. Play:
+   ```
+   python uma_screen.py watch --distance medium
+   ```
+   On each Training turn, tap through the 5 trainings. It works out which training
+   is selected from its gains and updates the advice as it sees each one.
+
+The screen can't tell it some things, so you toggle those in the terminal
+(type the letter and press Enter): `c` bad status condition, `r` optional race
+available, `g` goal race this turn, `s` summer camp next turn, `d long` to change
+distance, `q` to quit.
+
+If the bond-bar or hint detection is off, adjust the numbers under `"tuning"` in
+`regions.json`. `debug` shows the measured `colour` and `red` values for each card slot.
+
+## Manual mode (type the numbers)
 
 ```
 python3 uma_advisor.py          # training turn advisor (loops turn by turn)
