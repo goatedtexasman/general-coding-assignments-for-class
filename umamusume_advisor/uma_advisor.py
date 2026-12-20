@@ -56,6 +56,7 @@ TARGETS = {
     "medium": {"speed": 1100, "stamina": 700, "power": 800, "guts": 400, "wit": 600},
     "long":   {"speed": 1000, "stamina": 950, "power": 750, "guts": 450, "wit": 550},
 }
+DISTANCES = list(TARGETS)
 
 # How much one point of each stat is worth before target adjustments.
 BASE_WEIGHT = {"speed": 1.0, "stamina": 0.85, "power": 0.9, "guts": 0.45, "wit": 0.75}

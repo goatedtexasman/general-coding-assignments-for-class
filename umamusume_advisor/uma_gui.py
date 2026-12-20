@@ -66,11 +66,13 @@ except SystemExit as e:          # uma_screen exits with a message if packages a
 
 import uma_advisor as adv
 import uma_autosetup as auto
+import uma_chars
 import uma_click
 import uma_deck
 from PIL import Image, ImageTk
 
 SETTINGS_FILE = os.path.join(scr.HERE, ".uma_gui.json")
+AUTO_DIST = "from trainee"
 SCENARIOS = {"Normal (URA and others)": "ura", "Grandmasters": "gm"}
 FRAG_FILL = {"red": "#e0323c", "blue": "#286ee6", "yellow": "#f5c81e"}
 FLAGS = [("condition", "Bad status (Night Owl, Slacker...)"),
@@ -103,7 +105,12 @@ class App:
         root.title("Umamusume advisor")
         root.minsize(480, 420)
         st = load_settings()
-        self.sess = scr.Session(st.get("distance", "medium"), st.get("scenario", "ura"))
+        self.sess = scr.Session("medium", st.get("scenario", "ura"))
+        self.trainee = uma_chars.get(st.get("trainee")) if st.get("trainee") else None
+        self.trainee_id = st.get("trainee")      # kept even before the list is downloaded
+        self.dist_choice = st.get("distance_choice", AUTO_DIST if self.trainee_id
+                                  else st.get("distance", "medium"))
+        self.sess.distance = self.pick_distance()
         self.sess.gm["lv"].update(st.get("gm_lv", {}))
         self.sess.gm["target"] = st.get("gm_target", "auto")
         self.auto_update = tk.BooleanVar(value=st.get("auto_update", True))
@@ -131,6 +138,16 @@ class App:
         self.root.after(250, self.poll)
         # Fix the window's size once laid out, so new text scrolls or wraps instead of
         # making the window grow. You can still resize it yourself.
+        self.show_trainee()
+        if not uma_chars.have_file():
+            def fetch():
+                try:
+                    uma_chars.download()
+                    self.chars_done = "ok"
+                except Exception as e:
+                    self.message = f"Couldn't download the trainee list ({e.__class__.__name__})."
+                    self.dirty.set()
+            threading.Thread(target=fetch, daemon=True).start()
         root.update_idletasks()
         root.geometry(f"{max(600, root.winfo_reqwidth())}x{min(820, root.winfo_reqheight())}")
         if self.auto_start.get() and os.path.exists(scr.CONFIG_FILE):
@@ -140,12 +157,24 @@ class App:
     # ------------------------------------------------------------------ layout
     def build(self):
         pad = {"padx": 8, "pady": 4}
+        who = ttk.Frame(self.root)
+        who.pack(fill="x", padx=8, pady=(6, 0))
+        ttk.Label(who, text="Trainee").pack(side="left")
+        self.trainee_var = tk.StringVar(value=uma_chars.label(self.trainee) if self.trainee else "")
+        self.trainee_box = ttk.Combobox(who, textvariable=self.trainee_var, width=40)
+        self.trainee_box.pack(side="left", padx=4)
+        self.trainee_box.bind("<KeyRelease>", self.trainee_typed)
+        self.trainee_box.bind("<<ComboboxSelected>>", lambda e: self.trainee_picked())
+        self.trainee_box.bind("<Return>", lambda e: self.trainee_picked())
+        ttk.Label(who, text="type a name, then pick", foreground="#888").pack(side="left")
+        self.trainee_info = ttk.Label(self.root, foreground="#555", justify="left")
+        self.trainee_info.pack(fill="x", padx=8)
         top = ttk.Frame(self.root)
         top.pack(fill="x", **pad)
         ttk.Label(top, text="Distance").pack(side="left")
-        self.distance = tk.StringVar(value=self.sess.distance)
-        d = ttk.Combobox(top, textvariable=self.distance, values=list(adv.TARGETS),
-                         width=8, state="readonly")
+        self.distance = tk.StringVar(value=self.dist_choice)
+        d = ttk.Combobox(top, textvariable=self.distance, values=[AUTO_DIST] + adv.DISTANCES,
+                         width=12, state="readonly")
         d.pack(side="left", padx=(4, 12))
         d.bind("<<ComboboxSelected>>", lambda e: self.changed_setting())
         ttk.Label(top, text="Scenario").pack(side="left")
@@ -500,7 +529,9 @@ class App:
 
     # ---------------------------------------------------------------- actions
     def save_settings(self):
-        data = {"distance": self.sess.distance, "scenario": self.sess.scenario,
+        data = {"distance": self.sess.distance, "distance_choice": self.dist_choice,
+                "trainee": self.trainee["id"] if self.trainee else self.trainee_id,
+                "scenario": self.sess.scenario,
                 "gm_lv": self.sess.gm["lv"], "gm_target": self.sess.gm["target"],
                 "auto_update": self.auto_update.get(), "auto_start": self.auto_start.get(),
                 "auto_click": self.auto_click.get(), "deck": self.sess.deck,
@@ -545,9 +576,53 @@ class App:
             self.toggle()
         self.set_status("Will click through the trainings as soon as the Training screen is read.")
 
+    def pick_distance(self) -> str:
+        """The chosen distance, or the trainee's best distance(s) on 'from trainee'."""
+        if self.dist_choice != AUTO_DIST:
+            return self.dist_choice
+        return uma_chars.distance_key(self.trainee) if self.trainee else "medium"
+
+    def trainee_typed(self, event=None):
+        if event is not None and event.keysym in ("Return", "Up", "Down", "Escape"):
+            return
+        found = uma_chars.search(self.trainee_var.get())[:30]
+        self.trainee_matches = found
+        self.trainee_box.config(values=[uma_chars.label(c) for c in found])
+
+    def trainee_picked(self):
+        text = self.trainee_var.get().strip().lower()
+        found = getattr(self, "trainee_matches", None) or uma_chars.search(text)
+        c = next((c for c in found if uma_chars.label(c).lower() == text), None) or \
+            (found[0] if len(found) == 1 else None)
+        if not c:
+            self.trainee_typed()
+            self.trainee_box.event_generate("<Down>")    # show the matches to pick from
+            return
+        self.trainee, self.trainee_id = c, c["id"]
+        self.trainee_var.set(uma_chars.label(c))
+        if self.dist_choice != AUTO_DIST:
+            self.dist_choice = AUTO_DIST
+            self.distance.set(AUTO_DIST)
+        self.changed_setting()
+
+    def show_trainee(self):
+        if self.trainee:
+            best = " / ".join(d.capitalize() for d in uma_chars.best_distances(self.trainee))
+            self.trainee_info.config(text=uma_chars.describe(self.trainee)
+                                     + f"\nAiming stats for: {best}"
+                                     + ("" if self.dist_choice == AUTO_DIST else
+                                        f"  (but Distance is set to {self.dist_choice})"))
+        elif not uma_chars.have_file():
+            self.trainee_info.config(text="Downloading the trainee list from GameTora…")
+        else:
+            self.trainee_info.config(text="Pick your trainee and Distance follows its best "
+                                          "distance aptitude.")
+
     def changed_setting(self):
+        self.dist_choice = self.distance.get()
+        self.show_trainee()
         with self.sess.lock:
-            self.sess.distance = self.distance.get()
+            self.sess.distance = self.pick_distance()
             self.sess.scenario = SCENARIOS[self.scenario.get()]
         self.save_settings()
         self.refresh()
@@ -914,6 +989,13 @@ class App:
         self.status.see("end")
 
     def poll(self):
+        if getattr(self, "chars_done", None):
+            self.chars_done = None
+            if self.trainee_id and not self.trainee:
+                self.trainee = uma_chars.get(self.trainee_id)
+                if self.trainee:
+                    self.trainee_var.set(uma_chars.label(self.trainee))
+            self.changed_setting()
         if getattr(self, "cards_note", None):
             note, self.cards_note = self.cards_note, None
             self.cards_ready(note)
