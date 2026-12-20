@@ -635,12 +635,73 @@ def read_insight(img: Image.Image, items=None) -> dict | None:
 PROGRESS = re.compile(r"(\d+)\s*/\s*(\d+)")
 
 
-def read_outings(items) -> list[dict] | None:
-    """The Recreation window: each support card you can go out with and how far its
-    outings are, e.g. [{"name": "Progenitors and Guides", "done": 3, "total": 4}].
-    None if that window isn't showing."""
-    if not any(_letters(it["t"]) == "recreation" for it in items) or \
-            not any(_letters(it["t"]) == "cancel" for it in items):
+def _outing_name(items, p) -> str:
+    """The card's name: the first text on the row just above `p`, at the left."""
+    h = p["h"]
+    above = [it for it in items if 0.6 * h < p["yc"] - it["yc"] < 3.5 * h
+             and _letters(it["t"]) not in ("friendshipgauge", "max", "")
+             and abs(it["x0"] - p["x0"]) < 6 * h]
+    if not above:
+        return "support card"
+    name = min(above, key=lambda it: it["x0"])["t"]
+    return re.split(r"\s+friendship", name, flags=re.I)[0].strip()
+
+
+def _chevrons(a, p) -> tuple[int, int]:
+    """Outing steps drawn as arrows after "Event Progress": (coloured, all)."""
+    h = int(p["h"])
+    y0, y1 = max(0, int(p["y0"] - .5 * h)), int(p["y1"] + .5 * h)
+    x0 = int(p["x1"] + 2)
+    band = a[y0:y1, x0:x0 + 14 * h]
+    if band.size == 0:
+        return 0, 0
+    hue, sat, val = _hsv2d(band)
+    mark = (val < .93) | (sat > .2)
+    cols = mark.mean(axis=0) > .35
+    runs = _runs(cols)
+    # Skip the end of the "Event Progress" pill (touching the start), then count
+    # arrow-sized shapes until a long empty stretch.
+    if runs and runs[0][0] <= 2:
+        runs = runs[1:]
+    done = total = 0
+    last = None
+    for r0, r1 in runs:
+        if last is not None and r0 - last > 3 * h:
+            break
+        if .6 * h <= r1 - r0 <= 2.2 * h:
+            total += 1
+            if (sat[:, r0:r1] > .35).mean() > .15:
+                done += 1
+            last = r1
+    return done, total
+
+
+def read_outings(items, img=None) -> list[dict] | None:
+    """Card outings, from either Recreation window. None if neither is showing.
+    * "Recreation": each card with "Group/Friend Event Progress 3/4".
+    * "Choose Recreation Partner" (a group card's partners): each partner shows
+      "Event Complete!" or arrows, one per outing left (coloured = done).
+    Each card: {"name", "done", "total"} and, from the partner window, "left"."""
+    letters = [_letters(it["t"]) for it in items]
+    if "cancel" not in letters:
+        return None
+    if "chooserecreationpartner" in letters:
+        if img is None:
+            return None
+        a = np.array(img.convert("RGB"))
+        out = []
+        for p in items:
+            if _letters(p["t"]) != "eventprogress":
+                continue
+            if any("eventcomplete" in _letters(it["t"]) and abs(it["yc"] - p["yc"]) < p["h"]
+                   for it in items):
+                continue
+            done, total = _chevrons(a, p)
+            if total:
+                out.append({"name": _outing_name(items, p), "done": done, "total": total,
+                            "left": total - done, "partner": True})
+        return out
+    if "recreation" not in letters:
         return None
     out = []
     for p in items:
@@ -654,13 +715,7 @@ def read_outings(items) -> list[dict] | None:
             m = PROGRESS.search(nums[0]["t"]) if nums else None
         if not m:
             continue
-        # The card's name: the first text on the row just above, at the left.
-        above = [it for it in items if 0.6 * h < p["yc"] - it["yc"] < 3.5 * h
-                 and _letters(it["t"]) not in ("friendshipgauge", "max", "")
-                 and abs(it["x0"] - p["x0"]) < 6 * h]
-        name = min(above, key=lambda it: it["x0"])["t"] if above else "support card"
         done, total = int(m.group(1)), int(m.group(2))
         if 0 < total <= 10 and done <= total:
-            out.append({"name": name, "done": done, "total": total})
+            out.append({"name": _outing_name(items, p), "done": done, "total": total})
     return out
-

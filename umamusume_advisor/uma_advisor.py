@@ -233,7 +233,7 @@ def score_outing(o: dict, state: TurnState, best_train: float) -> tuple[float, l
     last outing gives the best reward. Unused outings are lost at the end, so they
     get more urgent as the career runs out; the best time is when you need energy
     or mood anyway (instead of a plain Rest or Recreation)."""
-    left = o["total"] - o["done"]
+    left = o["left"] if "left" in o else o["total"] - o["done"]
     idx = MOODS.index(state.mood)
     typical = max(best_train, 20)
     score = 0.0
@@ -244,7 +244,7 @@ def score_outing(o: dict, state: TurnState, best_train: float) -> tuple[float, l
         score += 8
     score += 5 + (8 if left == 1 else 0)              # story progress; the last one pays most
     turns_left = TOTAL_TURNS - state.turn
-    notes = [f"outing {o['done'] + 1}/{o['total']} with {o['name']}"]
+    notes = [f"{left} outing(s) left with {o['name']}"]
     if turns_left <= left * 5:
         score += 12
         notes.append(f"{left} left, {turns_left} turns to go: don't waste them")
@@ -291,7 +291,7 @@ def recommend(state: TurnState) -> list[tuple[str, float, list[str]]]:
         s, n = fn(state, best_train)
         results.append((name, s, n))
     for o in state.outings:
-        if o["done"] < o["total"]:
+        if o.get("left", o["total"] - o["done"]) > 0:
             s, n = score_outing(o, state, best_train)
             results.append((f"Recreation: {o['name']} outing", s, n))
     s, n = score_race(state)

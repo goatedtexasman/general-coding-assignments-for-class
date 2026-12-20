@@ -92,6 +92,34 @@ def click_log(text: str) -> None:
         pass
 
 
+def outings_left(o: dict) -> int:
+    return o["left"] if "left" in o else o["total"] - o["done"]
+
+
+def merge_outings(old: list, new: list) -> list:
+    """The Recreation window shows "3/4"; the partner window (after picking a group
+    card) shows the outings left as arrows, which is more exact. Keep that count
+    while the Recreation window still shows the same progress."""
+    old_by = {o["name"]: o for o in old}
+    if new and all(o.get("partner") for o in new):
+        out = [dict(o) for o in old]
+        for n in new:
+            o = next((x for x in out if x["name"] == n["name"]), None)
+            if o:
+                o["left"] = n["left"]
+            else:
+                out.append({k: v for k, v in n.items() if k != "partner"})
+        return out
+    out = []
+    for n in new:
+        o = old_by.get(n["name"])
+        if o and "left" in o and (o["done"], o["total"]) == (n["done"], n["total"]):
+            out.append({**n, "left": o["left"]})
+        else:
+            out.append(dict(n))
+    return out
+
+
 def load_settings() -> dict:
     try:
         with open(SETTINGS_FILE) as f:
@@ -872,16 +900,17 @@ class App:
             self.save_pending = True
             self.wait_note("Read the Insight Levels: " + ", ".join(
                 f"{adv.GODDESS[c]} {lv[c]}" for c in adv.GODDESS) + ".")
-        outs = tr.read_outings(items)
+        outs = tr.read_outings(items, img)
         if outs is not None:
             with self.sess.lock:
-                changed = outs != self.sess.outings
-                self.sess.outings = outs
+                new = merge_outings(self.sess.outings, outs)
+                changed = new != self.sess.outings
+                self.sess.outings = new
             self.outings_read = True
             if changed:
                 self.save_pending = True
                 self.wait_note("Card outings: " + (", ".join(
-                    f"{o['name']} {o['done']}/{o['total']}" for o in outs) or "none available") + ".")
+                    f"{o['name']} {outings_left(o)} left" for o in new) or "none available") + ".")
             return
         close = uma_click.tree_close_button(items)
         if close and self.clicking and self.tree_opened:
@@ -1159,8 +1188,8 @@ class App:
             tips.append("Your deck has a friend/group card: open Recreation in the game once "
                         "(then Cancel) so the app can read its outings and plan them.")
         for o in st.outings:
-            if o["done"] < o["total"]:
-                tips.append(f"Outings with {o['name']}: {o['done']}/{o['total']} done. Best used "
+            if outings_left(o) > 0:
+                tips.append(f"Outings with {o['name']}: {outings_left(o)} left. Best used "
                             "when you need energy or mood; don't leave any unused at the end.")
         if st.scenario == "gm" and self.lv_read_held is None:
             tips.append("Open the Tree in the game once so the app can read the goddesses' "

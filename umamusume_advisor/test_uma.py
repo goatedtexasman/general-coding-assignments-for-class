@@ -408,6 +408,12 @@ class MainScreenTests(unittest.TestCase):
                            outings=[{"name": "Progenitors and Guides", "done": 3, "total": 4}])
         self.assertTrue(adv.recommend(st)[0][0].startswith("Recreation: Progenitors"))
 
+    def test_recreation_partner(self):
+        import uma_textread as tr
+        img = Image.open(os.path.join(SCREENS, "recreation_partner.png"))
+        outs = tr.read_outings(tr.read_all_text(img), img)
+        self.assertEqual([(o["name"], o["left"]) for o in outs], [("Progenitors and Guides", 2)])
+
     def test_not_on_training_screen(self):
         import uma_click
         self.assertIsNone(uma_click.find_main_menu(Image.open(os.path.join(SCREENS, "gm_wit.png"))))
