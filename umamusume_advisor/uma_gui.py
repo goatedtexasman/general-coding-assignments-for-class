@@ -170,6 +170,7 @@ class App:
         self.tree_tried = None
         self.save_pending = False
         self.outings_read = bool(st.get("outings"))
+        self.outing_pending = None   # (turn, card) while the partner window was showing
         self.shown_unknown = None
         self.thumbs = []
         self.stop = threading.Event()
@@ -299,6 +300,14 @@ class App:
             ttk.Checkbutton(turn, text=text, variable=v,
                             command=lambda k=key, v=v: self.set_flag(k, v)).pack(anchor="w", pady=2)
             self.flag_vars[key] = v
+
+        orow = ttk.Frame(turn)
+        orow.pack(fill="x", pady=(6, 2))
+        self.outing_label = ttk.Label(orow, text="")
+        self.outing_label.pack(side="left")
+        ttk.Button(orow, text="One fewer", command=lambda: self.fix_outings(-1)).pack(side="right")
+        ttk.Button(orow, text="No outings left",
+                   command=lambda: self.fix_outings(None)).pack(side="right", padx=4)
 
         self.gm_box = ttk.LabelFrame(turn, text="Grandmasters")
         row = ttk.Frame(self.gm_box)
@@ -723,6 +732,15 @@ class App:
         self.save_settings()
         self.refresh()
 
+    def fix_outings(self, step):
+        """Fix the card outings by hand: one fewer, or none left."""
+        with self.sess.lock:
+            for o in self.sess.outings:
+                o["left"] = 0 if step is None else max(0, outings_left(o) + step)
+        self.outings_read = True
+        self.save_settings()
+        self.refresh()
+
     def set_flag(self, key, var):
         with self.sess.lock:
             self.sess.flags[key] = var.get()
@@ -853,8 +871,10 @@ class App:
             # Only trust a reading once frames agree (see Settler).
             good = settler.add(reading)
             if good:
+                before = self.sess.turn
                 if self.sess.update(good):
                     self.dirty.set()
+                self.track_outing(before, good)
                 if not good.get("training") and time.time() - self.menu_checked > 2.5:
                     self.menu_checked = time.time()
                     self.scan_screen(cfg)
@@ -863,6 +883,26 @@ class App:
                     self.maybe_click(cfg, good)
                     settler.reset()          # the screen may have changed meanwhile
             self.stop.wait(0.5)
+
+    def track_outing(self, before, reading):
+        """Reader thread: count an outing as used. The partner window shows while you
+        pick an outing; if the turn then ends without the Training screen showing
+        in between, you went out, so one fewer is left."""
+        pend = self.outing_pending
+        if not pend:
+            return
+        if reading.get("training") and self.sess.turn == pend[0]:
+            self.outing_pending = None          # picked something else (Training)
+        elif self.sess.turn and before and self.sess.turn != before:
+            self.outing_pending = None
+            if before == pend[0]:
+                with self.sess.lock:
+                    for o in self.sess.outings:
+                        if o["name"] == pend[1]:
+                            o["left"] = max(0, outings_left(o) - 1)
+                            self.wait_note(f"Used an outing with {o['name']}: "
+                                           f"{o['left']} left.")
+                self.save_pending = True
 
     def wait_note(self, text):
         """Reader thread: a status line, written once (not again while it's unchanged)."""
@@ -907,6 +947,9 @@ class App:
                 changed = new != self.sess.outings
                 self.sess.outings = new
             self.outings_read = True
+            partner = [o for o in outs if o.get("partner")]
+            self.outing_pending = (self.sess.turn, partner[0]["name"]) \
+                if len(partner) == 1 else None
             if changed:
                 self.save_pending = True
                 self.wait_note("Card outings: " + (", ".join(
@@ -1183,6 +1226,9 @@ class App:
         for n, score, nt in results:
             self.table.insert("", "end", values=(f"{score:.1f}", n, ", ".join(nt)))
         tips = adv.tips(st)
+        self.outing_label.config(text="Card outings: " + (", ".join(
+            f"{o['name']} {outings_left(o)} left" for o in st.outings) or "none read yet"
+            + " (open Recreation in the game)"))
         outing_cards = [uma_deck.card(d["id"]) for d in self.sess.deck]
         if any(c and c["ty"] in ("friend", "group") for c in outing_cards) and not self.outings_read:
             tips.append("Your deck has a friend/group card: open Recreation in the game once "

@@ -438,5 +438,34 @@ class SettleTests(unittest.TestCase):
                                   "gains": {}, "cards": []}))
 
 
+class OutingCountTests(unittest.TestCase):
+    """An outing is counted as used when the turn ends after the partner window."""
+
+    def fake(self, left=2):
+        import types
+        import uma_gui
+        sess = scr.Session("medium", "gm")
+        sess.outings = [{"name": "Progenitors and Guides", "done": 3, "total": 4, "left": left}]
+        app = types.SimpleNamespace(sess=sess, outing_pending=None, save_pending=False,
+                                    wait_note=lambda t: None)
+        return app, lambda before, r: uma_gui.App.track_outing(app, before, r)
+
+    def test_went_out(self):
+        app, track = self.fake()
+        app.sess.turn, app.outing_pending = 50, (50, "Progenitors and Guides")
+        app.sess.turn = 51                    # the next turn began
+        track(50, {"training": None})
+        self.assertEqual(app.sess.outings[0]["left"], 1)
+        self.assertIsNone(app.outing_pending)
+
+    def test_cancelled_and_trained(self):
+        app, track = self.fake()
+        app.sess.turn, app.outing_pending = 50, (50, "Progenitors and Guides")
+        track(50, {"training": "speed"})      # went to Training instead
+        app.sess.turn = 51
+        track(50, {"training": None})
+        self.assertEqual(app.sess.outings[0]["left"], 2)
+
+
 if __name__ == "__main__":
     unittest.main()
