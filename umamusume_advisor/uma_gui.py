@@ -92,17 +92,34 @@ def click_log(text: str) -> None:
         pass
 
 
-def turns_left(items):
-    """The main screen's "N turn(s) left" counter (it changes every turn, even when
-    the date can't be read, as in the Grandmasters finals)."""
+def turns_left(items, img=None):
+    """The main screen's turn counters, which change every turn even when the date
+    can't be read (Pre-Debut, the Grandmasters finals): the big "N turn(s) left"
+    digit (read from its own crop; it's often missed in the whole-screen read) and
+    the small "NN turn(s) Until ..." one. None if neither is found."""
     import re
+    big = small = None
     for it in items:
+        m = re.match(r"^(\d{1,2})\s*tur", it["t"].strip().lower())
+        if m:
+            small = int(m.group(1))
         if tr._letters(it["t"]) in ("left", "turnsleft", "turnleft"):
             near = [x for x in items if re.fullmatch(r"\d{1,2}", x["t"].strip())
                     and abs(x["yc"] - it["yc"]) < 2 * it["h"] and 0 < it["xc"] - x["xc"] < 4 * it["h"]]
             if near:
-                return int(near[0]["t"])
-    return None
+                big = int(near[0]["t"])
+    if big is None and img is not None:
+        word = next((it for it in items if tr._letters(it["t"]) in ("turns", "turn")
+                     and any(tr._letters(x["t"]) == "left" and 0 < x["yc"] - it["yc"] < 2 * it["h"]
+                             and abs(x["x0"] - it["x0"]) < it["h"] for x in items)), None)
+        if word:
+            h = word["h"]
+            box = (int(word["x0"] - 2 * h), int(word["y0"] - .2 * h), int(word["x0"]),
+                   int(word["y1"] + .9 * h))
+            m = re.fullmatch(r"\d{1,2}", scr.ocr(img.crop(box)).strip())
+            if m:
+                big = int(m.group(0))
+    return None if big is None and small is None else (big, small)
 
 
 def outings_left(o: dict) -> int:
@@ -185,6 +202,7 @@ class App:
         self.outings_read = bool(st.get("outings"))
         self.outing_pending = None   # (turn, card) while the partner window was showing
         self.turns_left = None       # the "N turn(s) left" counter on the main screen
+        self.turn_at_scan = None
         self.running = False         # Start pressed (the thread may still be finishing a read)
         self.opened_at = 0.0
         self.shown_unknown = None
@@ -965,9 +983,14 @@ class App:
         or Training (once a turn)."""
         img = scr.grab_game(cfg)
         items = tr.read_all_text(img)
-        left = turns_left(items)
+        left = turns_left(items, img)
         if left is not None:
+            if self.turns_left is not None and left != self.turns_left and \
+                    self.sess.turn == self.turn_at_scan:
+                self.sess.reset_turn()      # the counter moved but the date didn't: a new turn
+                self.dirty.set()
             self.turns_left = left
+        self.turn_at_scan = self.sess.turn
         here = self.here()
         lv = tr.read_insight(img, items)
         if lv:

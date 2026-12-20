@@ -626,6 +626,13 @@ class Session:
                     changed = True
         return changed
 
+    def reset_turn(self) -> None:
+        """A new turn the date didn't show (Pre-Debut, the finals): forget this
+        turn's trainings."""
+        with self.lock:
+            self.trainings, self.icons, self.card_reads, self.card_names = {}, {}, {}, {}
+            self.flags.update(goal=False, race=False)
+
     @staticmethod
     def _sig(t):
         return (t.gains, t.fail, t.cards_building, t.rainbows, t.bond_weight, t.hint, t.frag,

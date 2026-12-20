@@ -417,10 +417,9 @@ class MainScreenTests(unittest.TestCase):
     def test_turns_left(self):
         import uma_gui
         import uma_textread as tr
-        items = tr.read_all_text(Image.open(os.path.join(SCREENS, "gm_finals_menu.png")))
-        self.assertEqual(uma_gui.turns_left(items), 5)
-        items = tr.read_all_text(Image.open(os.path.join(SCREENS, "menu.png")))
-        self.assertIn(uma_gui.turns_left(items), (9, None))    # the big digit isn't always read
+        for name, want in (("gm_finals_menu", 5), ("menu", 9), ("predebut_menu", 6)):
+            img = Image.open(os.path.join(SCREENS, f"{name}.png")).convert("RGB")
+            self.assertEqual(uma_gui.turns_left(tr.read_all_text(img), img)[0], want, name)
 
     def test_not_on_training_screen(self):
         import uma_click
