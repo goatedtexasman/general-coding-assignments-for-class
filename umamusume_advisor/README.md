@@ -47,7 +47,10 @@ In the window:
      anything looks off, and puts your mouse back. The game's terms may not allow tools
      that click for you, so use it at your own risk. Ticking it starts watching;
      **Click through now** runs it right away. On the career's main screen it first
-     clicks **Training** to open it (once a turn). The status line says what it's waiting
+     clicks **Training** to open it (once a turn). In Grandmasters it also opens the
+     **Tree** first to read the goddesses' Insight Levels, then clicks **Close** (never
+     Absorb): once, and again after you absorb Divine Wisdom. Without clicking, just
+     open the Tree yourself and the levels are read from it. The status line says what it's waiting
      for, and `uma_click.log` lists what it did.
 4. Tick the boxes in **This turn** (race available, bad status, ...). For Grandmasters,
    that tab also shows your fragments and has your Insight Levels and goddess to aim for.

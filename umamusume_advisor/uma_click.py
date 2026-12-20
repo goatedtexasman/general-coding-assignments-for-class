@@ -70,40 +70,62 @@ def button_point(cfg: dict, stat: str) -> tuple[int, int] | None:
 MENU_WORDS = {"rest", "recreation", "skills", "races", "infirmary", "tree"}
 
 
-def find_main_menu(img) -> tuple[float, float] | None:
+def menu_buttons(img, items=None) -> dict:
     """On the career's main screen (Rest, Training, Skills, Infirmary, Recreation,
-    Races; in summer camp "Rest & Recreation" is one button), where its Training
-    button is, in the image. None anywhere else."""
+    Tree, Races; in summer camp "Rest & Recreation" is one button): where its
+    Training and Tree buttons are in the image, e.g. {"training": (x, y)}.
+    Empty anywhere else."""
     import uma_textread as tr
-    items = tr.read_all_text(img)
+    if items is None:
+        items = tr.read_all_text(img)
     words = {}
     for it in items:
         for w in it["t"].replace("&", " ").split():
             words.setdefault(tr._letters(w), it)
     if "failure" in words or "skills" not in words or len(MENU_WORDS & set(words)) < 3:
-        return None
-    # The button's label is the word alone, on the same row as Skills
-    # (not "training." in what the trainee says).
+        return {}
+    # Button labels are the word alone near the Skills row (not "training." in
+    # what the trainee says).
     row = words["skills"]
-    labels = [it for it in items if it["t"].strip().lower() == "training"
-              and abs(it["yc"] - row["yc"]) < 2 * row["h"]]
-    if not labels:
+    out = {}
+    for name, rows in (("training", (-2, 2)), ("tree", (0, 6))):
+        labels = [it for it in items if it["t"].strip().lower() == name
+                  and rows[0] * row["h"] < it["yc"] - row["yc"] < rows[1] * row["h"]]
+        if labels:
+            out[name] = (labels[0]["xc"], labels[0]["yc"])
+    return out
+
+
+def find_main_menu(img, items=None) -> tuple[float, float] | None:
+    """Where the main screen's Training button is, or None."""
+    return menu_buttons(img, items).get("training")
+
+
+def tree_close_button(items) -> tuple[float, float] | None:
+    """On the Insight Tree window, its Close button (never Absorb)."""
+    words = {it["t"].strip().lower(): it for it in items}
+    if "insight tree" not in words or "absorb" not in words or "close" not in words:
         return None
-    t = labels[0]
-    return t["xc"], t["yc"]
+    c = words["close"]
+    return c["xc"], c["yc"]
 
 
-def open_training(cfg, img, stop, log=print) -> str:
+def click_in(cfg, img, pt) -> None:
+    """Click a point given in the screenshot's pixels."""
+    gx, gy, gw, gh = cfg["game"]
+    sx, sy = img.size
+    click(gx + pt[0] * gw / sx, gy + pt[1] * gh / sy)
+
+
+def open_training(cfg, img, stop, log=print, items=None) -> str:
     """Click the main screen's Training button. Returns a note ('' = not the main screen)."""
-    pt = find_main_menu(img)
+    pt = find_main_menu(img, items)
     if not pt:
         return ""
     if not mouse_still():
         return "Didn't open Training: the mouse is moving."
-    gx, gy, gw, gh = cfg["game"]
-    sx, sy = img.size
     log("Opening Training…")
-    click(gx + pt[0] * gw / sx, gy + pt[1] * gh / sy)
+    click_in(cfg, img, pt)
     stop.wait(1.0)
     return "Opened Training."
 

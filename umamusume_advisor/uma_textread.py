@@ -586,3 +586,47 @@ def read_cards(game: Image.Image, box) -> list[dict]:
         cards.append({"present": True, "bonded": bool(bonded or rainbow), "hint": False,
                       "rainbow": bool(rainbow), "img": img, "sig": deck.signature(img)})
     return cards
+
+
+# --------------------------------------------------------------- Insight Tree
+LEVEL = re.compile(r"^l\s*[vu][l1i|]?\s*(\d)$")
+
+
+def read_insight(img: Image.Image, items=None) -> dict | None:
+    """Grandmasters' Insight Tree window: each goddess's Insight Level, e.g.
+    {"red": 3, "blue": 2, "yellow": 0}. Each goddess has a badge under her
+    picture, "Lvl N" or "Unobtained", in her colour. None if it isn't showing."""
+    if items is None:
+        items = read_all_text(img)
+    if not any(_letters(it["t"]) == "insighttree" for it in items):
+        return None
+    badges = []
+    for it in items:
+        t = it["t"].strip().lower()
+        m = LEVEL.match(t)
+        if m or _letters(t) == "unobtained":
+            badges.append((it, int(m.group(1)) if m else 0))
+    if not badges:
+        return None
+    badges = [b for b in badges if abs(b[0]["yc"] - badges[0][0]["yc"]) < badges[0][0]["h"]]
+    badges.sort(key=lambda b: b[0]["xc"])
+    a = np.array(img.convert("RGB"))
+    out, unknown = {}, []
+    for it, lv in badges:
+        x0, y0 = max(0, int(it["x0"] - 8)), max(0, int(it["y0"] - 2))
+        hue, sat, val = _hsv2d(a[y0:int(it["y1"] + 2), x0:int(it["x1"] + 8)])
+        m = (sat > .45) & (val > .3)
+        col = None
+        if lv and m.sum() > 20:          # "Unobtained" badges may all look alike: no colour
+            h = float(np.median(hue[m]))
+            col = "red" if h < 33 or h > 330 else "yellow" if h < 70 else \
+                "blue" if 180 <= h <= 270 else None
+        if col and col not in out:
+            out[col] = lv
+        else:
+            unknown.append(lv)
+    # The rest by where they sit: Byerley Turk, Darley Arabian, Godolphin Barb.
+    for lv, col in zip(unknown, [c for c in ("yellow", "red", "blue") if c not in out]):
+        out[col] = lv
+    return out if len(out) == 3 else None
+

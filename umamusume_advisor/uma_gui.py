@@ -69,6 +69,7 @@ import uma_autosetup as auto
 import uma_chars
 import uma_click
 import uma_deck
+import uma_textread as tr
 from PIL import Image, ImageTk
 
 SETTINGS_FILE = os.path.join(scr.HERE, ".uma_gui.json")
@@ -100,6 +101,16 @@ def load_settings() -> dict:
 
 
 class App:
+    @property
+    def message(self) -> str:
+        return ""
+
+    @message.setter
+    def message(self, text: str):
+        """Status text from the reader thread: queued, so none is lost; poll() shows them."""
+        if text:
+            self.__dict__.setdefault("messages", []).append(text)
+
     def __init__(self, root: tk.Tk):
         self.root = root
         root.title("Umamusume advisor")
@@ -125,6 +136,10 @@ class App:
         self.click_wait_note = ""
         self.done_here = self.opened_here = None   # stats/energy/mood when last clicked/opened
         self.menu_checked = 0.0
+        self.lv_read_held = None    # fragments held when the Insight Levels were last read
+        self.tree_opened = False    # we opened the Insight Tree and must close it
+        self.tree_tried = None
+        self.save_pending = False
         self.shown_unknown = None
         self.thumbs = []
         self.stop = threading.Event()
@@ -810,38 +825,85 @@ class App:
             if good:
                 if self.sess.update(good):
                     self.dirty.set()
-                if self.clicking:
+                if not good.get("training") and (self.clicking or self.sess.scenario == "gm") \
+                        and time.time() - self.menu_checked > 2.5:
+                    self.menu_checked = time.time()
+                    self.scan_screen(cfg)
+                    settler.reset()
+                elif self.clicking and good.get("training"):
                     self.maybe_click(cfg, good)
                     settler.reset()          # the screen may have changed meanwhile
             self.stop.wait(0.5)
 
-    def maybe_click(self, cfg, reading):
-        """Reader thread: click through once per turn. A turn is its date plus your
-        stats (stats change every turn, so a misread date can't block it)."""
-        def wait_note(text):
-            if text != self.click_wait_note:
-                self.click_wait_note = text
-                self.message = text
-                self.dirty.set()
-                click_log(text)
-        here = (tuple(sorted(self.sess.base["stats"].items())), self.sess.base["energy"],
-                self.sess.base["mood"])
-        if not reading.get("training"):
-            # On the main screen, open Training once a turn. A turn is told apart by your
-            # stats, energy and mood (the date there scrolls and is often cut off).
-            if here != self.done_here and here != self.opened_here and \
-                    time.time() - self.menu_checked > 2.5:
-                self.menu_checked = time.time()
-                note = uma_click.open_training(cfg, scr.grab_game(cfg), self.stop,
-                                               lambda t: wait_note(t))
-                if note:
-                    if note.startswith("Opened"):
-                        self.opened_here = here
-                    wait_note(note)
-                    return
-            if self.click_now or self.clicked_turn is None:
-                wait_note("Auto-click is waiting for the main screen or the Training screen.")
+    def wait_note(self, text):
+        """Reader thread: a status line, written once (not again while it's unchanged)."""
+        if text != self.click_wait_note:
+            self.click_wait_note = text
+            self.message = text
+            self.dirty.set()
+            click_log(text)
+
+    def here(self):
+        """This turn, told apart by your stats, energy and mood (the date on the main
+        screen scrolls and is often cut off)."""
+        b = self.sess.base
+        return tuple(sorted(b["stats"].items())), b["energy"], b["mood"]
+
+    def need_tree(self) -> bool:
+        """Grandmasters: read the Insight Levels if not read yet, or after absorbing
+        Divine Wisdom (the fragments then start again from 0)."""
+        return self.sess.scenario == "gm" and (
+            self.lv_read_held is None or self.sess.gm["held"] < self.lv_read_held)
+
+    def scan_screen(self, cfg):
+        """Reader thread, on any screen but Training: read every word once, then
+        read the Insight Tree if it's open; with clicking on, close the Tree if we
+        opened it, or on the main screen open the Tree (when the levels are needed)
+        or Training (once a turn)."""
+        img = scr.grab_game(cfg)
+        items = tr.read_all_text(img)
+        here = self.here()
+        lv = tr.read_insight(img, items)
+        if lv:
+            with self.sess.lock:
+                self.sess.gm["lv"].update(lv)
+            self.lv_read_held = self.sess.gm["held"]
+            self.save_pending = True
+            self.wait_note("Read the Insight Levels: " + ", ".join(
+                f"{adv.GODDESS[c]} {lv[c]}" for c in adv.GODDESS) + ".")
+        close = uma_click.tree_close_button(items)
+        if close and self.clicking and self.tree_opened:
+            if uma_click.mouse_still():
+                self.wait_note("Closing the Insight Tree…")
+                uma_click.click_in(cfg, img, close)
+                self.tree_opened = False
+                self.stop.wait(1.0)
             return
+        if lv or not self.clicking:
+            return
+        btn = uma_click.menu_buttons(img, items)
+        if not btn:
+            if self.click_now or self.clicked_turn is None:
+                self.wait_note("Auto-click is waiting for the main screen or the Training screen.")
+            return
+        if self.need_tree() and "tree" in btn and self.tree_tried != here:
+            self.tree_tried = here
+            if uma_click.mouse_still():
+                self.wait_note("Opening the Tree to read the Insight Levels…")
+                uma_click.click_in(cfg, img, btn["tree"])
+                self.tree_opened = True
+                self.stop.wait(1.5)
+            return
+        if "training" in btn and here != self.done_here and here != self.opened_here:
+            note = uma_click.open_training(cfg, img, self.stop, self.wait_note, items)
+            if note.startswith("Opened"):
+                self.opened_here = here
+            self.wait_note(note)
+
+    def maybe_click(self, cfg, reading):
+        """Reader thread, on the Training screen: click through once per turn. A turn
+        is its date plus your stats (so a misread date can't block it)."""
+        here = self.here()
         turn = (self.sess.turn, tuple(sorted(self.sess.base["stats"].items())))
         if turn != self.clicked_turn:
             self.clicked_turn, self.click_tries = turn, 0
@@ -1040,6 +1102,11 @@ class App:
         self.status.see("end")
 
     def poll(self):
+        if self.save_pending:
+            self.save_pending = False
+            for c, v in self.lv.items():
+                v.set(self.sess.gm["lv"][c])
+            self.save_settings()
         if getattr(self, "chars_done", None):
             self.chars_done = None
             if self.trainee_id and not self.trainee:
@@ -1052,9 +1119,9 @@ class App:
             self.cards_ready(note)
         if self.dirty.is_set():
             self.dirty.clear()
-            if self.message:
-                self.set_status(self.message)
-                self.message = ""
+            msgs, self.__dict__["messages"] = self.__dict__.get("messages", []), []
+            for m in msgs:
+                self.set_status(m)
             self.refresh()
         self.root.after(250, self.poll)
 
@@ -1074,7 +1141,11 @@ class App:
         self.table.delete(*self.table.get_children())
         for n, score, nt in results:
             self.table.insert("", "end", values=(f"{score:.1f}", n, ", ".join(nt)))
-        self.tips.config(text="\n".join("• " + t for t in adv.tips(st)))
+        tips = adv.tips(st)
+        if st.scenario == "gm" and self.lv_read_held is None:
+            tips.append("Open the Tree in the game once so the app can read the goddesses' "
+                        "Insight Levels (with clicking on, it opens it by itself).")
+        self.tips.config(text="\n".join("• " + t for t in tips))
         for k, v in self.flag_vars.items():          # flags it set by itself (new turn, summer)
             if v.get() != self.sess.flags[k]:
                 v.set(self.sess.flags[k])

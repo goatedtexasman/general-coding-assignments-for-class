@@ -382,6 +382,22 @@ class MainScreenTests(unittest.TestCase):
                 self.assertAlmostEqual(pt[0], 223, delta=8)     # the Training button
                 self.assertAlmostEqual(pt[1], 475, delta=8)
 
+    def test_tree_button(self):
+        import uma_click
+        b = uma_click.menu_buttons(Image.open(os.path.join(SCREENS, "menu_summer.png")))
+        self.assertAlmostEqual(b["tree"][0], 222, delta=8)
+        self.assertAlmostEqual(b["tree"][1], 541, delta=8)
+
+    def test_insight_tree(self):
+        import uma_click
+        import uma_textread as tr
+        img = Image.open(os.path.join(SCREENS, "insight_tree.png"))
+        items = tr.read_all_text(img)
+        self.assertEqual(tr.read_insight(img, items), {"red": 3, "blue": 2, "yellow": 0})
+        close = uma_click.tree_close_button(items)
+        self.assertLess(close[0], 200)                     # Close, not Absorb
+        self.assertIsNone(tr.read_insight(Image.open(os.path.join(SCREENS, "menu.png"))))
+
     def test_not_on_training_screen(self):
         import uma_click
         self.assertIsNone(uma_click.find_main_menu(Image.open(os.path.join(SCREENS, "gm_wit.png"))))
