@@ -98,7 +98,8 @@ class App:
         self.auto_update = tk.BooleanVar(value=st.get("auto_update", True))
         self.auto_start = tk.BooleanVar(value=st.get("auto_start", False))
         self.auto_click = tk.BooleanVar(value=st.get("auto_click", False))
-        self.sess.deck = [d for d in st.get("deck", []) if uma_deck.card(d.get("id"))][:6]
+        self.clicking = self.auto_click.get()   # plain copy the reader thread can read safely
+        self.sess.deck = [d for d in st.get("deck", []) if isinstance(d, dict) and d.get("id")][:6]
         self.sess.sigs = st.get("sigs", {})
         self.clicked_turn = None         # turn the trainings were last clicked through
         self.shown_unknown = None
@@ -277,8 +278,14 @@ class App:
         row = ttk.Frame(deck)
         row.pack(fill="x")
         ttk.Button(row, text="Add to deck", command=self.add_card).pack(side="left")
-        ttk.Label(row, text=(uma_deck.cards() and "") + uma_deck.source_note,
-                  foreground="#888").pack(side="left", padx=6)
+        uma_deck.cards()
+        self.card_note = ttk.Label(row, text=uma_deck.source_note, foreground="#888")
+        self.card_note.pack(side="left", padx=6)
+        if not uma_deck.have_file():
+            self.get_cards_btn = ttk.Button(row, text="Download card list",
+                                            command=self.download_cards)
+            self.get_cards_btn.pack(side="left")
+            self.root.after(1500, self.download_cards)
         self.link_box = ttk.LabelFrame(deck, text="Which card is this? (once per card; "
                                                    "it remembers the picture)")
         self.link_inner = ttk.Frame(self.link_box)
@@ -298,6 +305,31 @@ class App:
         self.render_deck()
         self.search_cards()
 
+    def download_cards(self):
+        """Fetch the card list from GameTora in the background (first run only)."""
+        if getattr(self, "downloading", False) or uma_deck.have_file():
+            return
+        self.downloading = True
+        self.card_note.config(text="Downloading the card list from GameTora…")
+        self.get_cards_btn.config(state="disabled")
+
+        def work():
+            try:
+                note = uma_deck.download()
+            except Exception as e:
+                note = f"Couldn't download the card list ({e.__class__.__name__}). Try again later."
+            self.cards_note = note      # picked up by poll() on the window's own thread
+        threading.Thread(target=work, daemon=True).start()
+
+    def cards_ready(self, note):
+        self.downloading = False
+        self.card_note.config(text=note)
+        if uma_deck.have_file():
+            self.get_cards_btn.pack_forget()
+            self.deck_changed()
+        else:
+            self.get_cards_btn.config(state="normal")
+
     def render_deck(self):
         for w in self.deck_rows.winfo_children():
             w.destroy()
@@ -308,6 +340,8 @@ class App:
                            "cards, spots rainbow trainings and shows each card's events.").pack(fill="x")
         for i, d in enumerate(self.sess.deck):
             c = uma_deck.card(d["id"])
+            if not c:
+                continue
             row = ttk.Frame(self.deck_rows)
             row.pack(fill="x", pady=1)
             linked = len(self.sess.sigs.get(str(d["id"]), []))
@@ -372,7 +406,7 @@ class App:
         if name == "Not in my deck":
             u["skip"] = True
         else:
-            d = next(d for d in self.sess.deck if uma_deck.card(d["id"])["n"] == name)
+            d = next(d for d in self.sess.deck if uma_deck.label(uma_deck.card(d["id"])) == name)
             uma_deck.link(self.sess.sigs, d["id"], u["sig"])
         self.sess.unknown = [x for x in self.sess.unknown if not x.get("skip")]
         self.deck_changed()
@@ -390,7 +424,8 @@ class App:
             self.link_box.pack_forget()
             return
         self.link_box.pack(fill="x", pady=4, before=self.on_tr)
-        names = [uma_deck.card(d["id"])["n"] for d in self.sess.deck] + ["Not in my deck"]
+        names = [uma_deck.label(uma_deck.card(d["id"])) for d in self.sess.deck
+                 if uma_deck.card(d["id"])] + ["Not in my deck"]
         for i, u in enumerate(todo[:6]):
             cell = ttk.Frame(self.link_inner)
             cell.grid(row=i // 4, column=i % 4, padx=3, pady=3)
@@ -418,6 +453,8 @@ class App:
                             "with the best choice for your energy, mood and stats right now.")
         for d in self.sess.deck:
             c = uma_deck.card(d["id"])
+            if not c:
+                continue
             t.insert("end", uma_deck.label(c) + "\n", "card")
             lines = uma_deck.events_text(c, lambda fx: adv.score_event_option(fx, st))
             for ln in lines or ["  No card events listed."]:
@@ -463,6 +500,7 @@ class App:
                 "Use it at your own risk. Turn it on?")
             if not ok:
                 self.auto_click.set(False)
+        self.clicking = self.auto_click.get()
         self.save_settings()
 
     def changed_setting(self):
@@ -604,7 +642,7 @@ class App:
             if key == previous:
                 if self.sess.update(reading):
                     self.dirty.set()
-                if self.auto_click.get() and reading.get("training") and \
+                if self.clicking and reading.get("training") and \
                         self.sess.turn and self.sess.turn != self.clicked_turn:
                     self.click_through(cfg)
             previous = key
@@ -782,6 +820,9 @@ class App:
         self.status.config(text=text)
 
     def poll(self):
+        if getattr(self, "cards_note", None):
+            note, self.cards_note = self.cards_note, None
+            self.cards_ready(note)
         if self.dirty.is_set():
             self.dirty.clear()
             if self.message:
@@ -837,6 +878,31 @@ class App:
 
 
 def main():
+    try:
+        run()
+    except Exception:
+        # Started without a console (pythonw): show the error instead of vanishing.
+        import traceback
+        text = traceback.format_exc()
+        try:
+            with open(os.path.join(scr.HERE, "uma_error.log"), "w") as f:
+                f.write(text)
+        except OSError:
+            pass
+        try:
+            r = tk.Tk()
+            r.withdraw()
+            messagebox.showerror("Umamusume advisor",
+                                 "The advisor hit an error while opening. Press 'Check for "
+                                 "updates' later, or send this to get it fixed (also saved "
+                                 "in uma_error.log):\n\n" + text[-1500:])
+        except Exception:
+            pass
+        uma_update.update(timeout=8)     # a fixed version may already be out
+        sys.exit(1)
+
+
+def run():
     root = tk.Tk()
     try:
         ttk.Style().theme_use("vista" if sys.platform == "win32" else "clam")

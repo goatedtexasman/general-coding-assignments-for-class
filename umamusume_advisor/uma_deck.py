@@ -1,8 +1,9 @@
 """
 Support card deck for the window app.
 
-Card data comes from web/data/cards.json (built from GameTora.com by
-web/build_cards.py), the same list the phone page uses. The deck is up to 6
+Card data comes from web/data/cards.json, the same list the phone page uses.
+It isn't kept in the repository: the first time, download() builds it from
+GameTora.com with web/build_cards.py. The deck is up to 6
 cards with their limit breaks. Card pictures read from the training screen are
 matched to the deck by a small colour signature of the portrait's face; you
 link each new picture to a card once and it is remembered.
@@ -35,8 +36,29 @@ _by_id: dict = {}
 source_note = ""
 
 
+def have_file() -> bool:
+    return os.path.exists(CARDS_FILE)
+
+
+def download() -> str:
+    """Build web/data/cards.json from GameTora (about 10 MB to fetch). Returns a note."""
+    global _cards
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "build_cards", os.path.join(HERE, "web", "build_cards.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    mod.main()
+    _cards = None
+    cards()
+    return source_note
+
+
 def cards() -> list:
     global _cards, _by_id, source_note
+    if _cards is None and not have_file():
+        source_note = "The card list isn't downloaded yet."
+        return []
     if _cards is None:
         try:
             with open(CARDS_FILE, encoding="utf-8") as f:
@@ -71,7 +93,9 @@ def search(query: str, kind: str = "", global_only: bool = True, skip=()) -> lis
     return out
 
 
-def label(c: dict) -> str:
+def label(c: dict | None) -> str:
+    if not c:
+        return "(card list not loaded)"
     return f"{c['n']} ({TYPE_NAME.get(c['ty'], c['ty'])} {RARITY.get(c['r'], '')})"
 
 
@@ -161,9 +185,7 @@ def choice_effects(rewards) -> dict:
 
 
 def event_name(c: dict, k: int) -> str:
-    """GameTora's event names line up with the events only when the counts match."""
-    names = c.get("ev", [])
-    return names[k] if len(names) == len(c.get("evs", [])) else f"Event {k + 1}"
+    return f"Event {k + 1}"     # the data has no event titles ("ev" lists event skills)
 
 
 def events_text(c: dict, score) -> list[str]:

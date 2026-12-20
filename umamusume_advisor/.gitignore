@@ -4,3 +4,4 @@ debug_crops/
 __pycache__/
 .uma_gui.json
 .uma_version
+uma_error.log
