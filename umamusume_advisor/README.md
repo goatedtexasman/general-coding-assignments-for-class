@@ -113,3 +113,23 @@ can fill the choices straight from one of your cards' events.
 
 The card list comes from GameTora.com. `web/build_cards.py` downloads it into
 `web/data/cards.json`; run it again when new cards come out.
+
+### Grandmasters scenario
+
+Set **Scenario → Grandmasters** in *This turn*. Setup then asks for 13 more boxes:
+the fragment icon on each training button (include its "x2" mark), and the 8
+fragment slots on the middle left of the screen. Each screenshot or recording
+then fills in:
+
+- each training's fragment colour (red Darley Arabian, blue Godolphin Barb,
+  yellow Byerley Turk) and whether it is doubled. Rainbow trainings other than
+  Wit count as doubled.
+- the fragments you hold, and which goddess's Divine Wisdom they point to
+  (the colour of fragments 1 and 5).
+
+Fragments add to a training's score. The best colours to collect are the ones for
+the goddess you are aiming for: either your choice, or the one with the lowest
+Insight Level. Type Insight Levels in by hand. The tips explain what each Wisdom
+does, and warn before a year-end race when an Insight Level is below the year
+number. Gains shown on screen already include fragment and crystal bonuses, so
+they are not added again.

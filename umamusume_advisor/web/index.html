@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Uma training advisor</title>
-<meta name="claude:search" content="A phone-friendly helper for Umamusume Career mode that ranks each turn's options: the five trainings, rest, recreation, infirmary and races. Add a screen recording or screenshots of the training screen and it reads the stat gains, failure rate, energy, mood and support card bond bars with on-device text recognition, or type the numbers in. Shows the best choice as a ranked bar list on a turf-green header, plus a support card deck builder that recognizes your cards on screen and shows each card event with its best choice, an event choice picker and a parent (legacy) picker that ranks pairs of parents by their blue, pink, green and white sparks, aptitude needs and affinity.">
+<meta name="claude:search" content="A phone-friendly helper for Umamusume Career mode that ranks each turn's options: the five trainings, rest, recreation, infirmary and races. Add a screen recording or screenshots of the training screen and it reads the stat gains, failure rate, energy, mood and support card bond bars with on-device text recognition, or type the numbers in. Shows the best choice as a ranked bar list on a turf-green header, plus a support card deck builder that recognizes your cards on screen and shows each card event with its best choice, Grandmasters fragment tracking read from the screen, an event choice picker and a parent (legacy) picker that ranks pairs of parents by their blue, pink, green and white sparks, aptitude needs and affinity.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;700;800&display=swap" rel="stylesheet">
@@ -112,6 +112,13 @@ a.jump{color:#fff;font-weight:700}
 .unk .it{display:grid;gap:6px;justify-items:start}
 .unk img{width:72px;height:72px;object-fit:cover;border-radius:10px;background:#0002}
 .cardsline{margin:4px 0 0}
+.gmonly{display:none}body.gm .gmonly{display:grid}
+.gmrow{grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end;margin-top:6px}
+.gmrow .h{display:flex;align-items:center;gap:8px;min-height:44px;font-size:15px;color:var(--ink)}
+#gmPanel{margin-top:16px;background:var(--card);border-radius:18px;padding:14px;gap:12px}
+.frags{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:14px;color:var(--soft)}
+.frag{width:22px;height:22px;border-radius:50%;border:2px solid var(--line);display:inline-block}
+.f-red{background:#e5484d;border-color:#e5484d}.f-blue{background:#2f80ed;border-color:#2f80ed}.f-yellow{background:#f5c518;border-color:#f5c518}
 .dc details{margin:0}.dc summary{min-height:36px;font-size:14px}
 .evl{display:grid;gap:8px;margin:4px 0 0;font-size:14px}
 .evl div{background:var(--bg);border-radius:12px;padding:8px 10px}
@@ -207,6 +214,20 @@ button.x{padding:0 14px}
       <label><input type="checkbox" id="f_condition" data-k="flags.condition">Bad status (Night Owl, Slacker…)</label>
       <label><input type="checkbox" id="f_race" data-k="flags.race">Optional race available</label>
       <label><input type="checkbox" id="f_summer" data-k="flags.summer">Summer camp next turn</label>
+    </div>
+    <div class="grid" style="margin-top:6px">
+      <label>Scenario<select id="scenario" data-k="scenario"><option value="ura">URA Finale</option><option value="unity">Unity Cup</option><option value="track">Trackblazer</option><option value="concert">Grand Concert</option><option value="gm">Grandmasters</option></select></label>
+    </div>
+    <div id="gmPanel" class="gmonly">
+      <b>Grandmasters</b>
+      <div class="frags" id="gmFrags"></div>
+      <div class="grid">
+        <label>Fragments held (0–8)<input id="gm_held" data-k="gm.held" type="number" inputmode="numeric" min="0" max="8"></label>
+        <label>Aim for goddess<select id="gm_target" data-k="gm.target"><option value="auto">Lowest Insight Level</option><option value="red">Darley Arabian (red)</option><option value="blue">Godolphin Barb (blue)</option><option value="yellow">Byerley Turk (yellow)</option></select></label>
+        <label>Darley (red) level<input id="gm_lv_red" data-k="gm.lv.red" type="number" inputmode="numeric" min="0" max="5"></label>
+        <label>Godolphin (blue) level<input id="gm_lv_blue" data-k="gm.lv.blue" type="number" inputmode="numeric" min="0" max="5"></label>
+        <label>Byerley (yellow) level<input id="gm_lv_yellow" data-k="gm.lv.yellow" type="number" inputmode="numeric" min="0" max="5"></label>
+      </div>
     </div>
   </div>
 </section>
@@ -316,6 +337,8 @@ function scoreTraining(name,tr,st){
   if(+tr.rainbows)notes.push(tr.rainbows+' rainbow');
   if(+tr.building)notes.push(tr.building+' to bond');
   if(tr.hint)notes.push(tr.hintFrom?'hint from '+tr.hintFrom:'hint');
+  if(st.scenario==='gm'&&tr.frag){const n=tr.fragX2?2:1,v=fragValue(tr.frag,n,st);s+=(1-p)*v;
+    if(v)notes.push(`${n>1?'2 ':''}${tr.frag} fragment${n>1?'s':''}`)}
   if(tr.fail>=20){notes.push('risky '+tr.fail+'% fail');s-=10}
   else if(tr.fail>=10)notes.push(tr.fail+'% fail');
   return [s,notes];
@@ -330,13 +353,48 @@ function recommend(st){
   let rest=Math.max(0,60-st.energy)*.9;const rn=['energy '+st.energy];
   if(st.flags.summer&&st.energy<70){rest+=12;rn.push('summer camp next')}
   if(st.energy<30)rest+=15;
+  const gmF=st.scenario==='gm'&&+st.gm.held<8;
+  if(gmF){rest+=4;rn.push('may give a fragment')}
   out.push(['Rest',rest,rn]);
   const mi=MOODS.indexOf(st.mood);
   if(mi<4){const below=Math.max(0,3-mi);
-    out.push(['Recreation',moodStep(st.turn,Math.max(bestT,20))*(.4+.4*below)+Math.max(0,50-st.energy)*.2,['mood '+st.mood]])}
+    out.push(['Recreation',moodStep(st.turn,Math.max(bestT,20))*(.4+.4*below)+Math.max(0,50-st.energy)*.2+(gmF?4:0),['mood '+st.mood,...(gmF?['may give a fragment']:[])]])}
   if(st.flags.race){let r=22;if(st.energy<40)r-=10;if(phase(st.turn)==='junior')r-=5;
-    out.push(['Race (optional)',r,['stats, skill pts, fans']])}
+    if(gmF)r+=4;out.push(['Race (optional)',r,['stats, skill pts, fans',...(gmF?['may give a fragment']:[])]])}
   return out.sort((a,b)=>b[1]-a[1]);
+}
+/* ---- Grandmasters (rules from GameTora's Grandmasters guide) ---- */
+const GOD={red:'Darley Arabian',blue:'Godolphin Barb',yellow:'Byerley Turk'};
+const GODTIP={red:'+50 energy, mood to Great and stronger facilities for one turn: best when energy is low or right before a year-end race',
+  blue:'a skill hint from every card on the training you pick: best on a turn with many cards on one training',
+  yellow:'every card on the training you pick gives a rainbow: best on a turn with many cards on one training'};
+function gmTarget(st){
+  if(st.gm.target&&st.gm.target!=='auto')return st.gm.target;
+  const lv=st.gm.lv,first=st.gm.slots?.[0];
+  const min=Math.min(...Object.values(lv).map(Number));
+  const lows=Object.keys(GOD).filter(c=>+lv[c]===min);
+  return lows.includes(first)?first:lows[0];
+}
+/* Which Divine Wisdom the held fragments lead to: the 1st or 5th fragment's colour, by majority. */
+function gmNext(st){
+  const sl=st.gm.slots||[],a=sl[0],b=sl[4];
+  if(!a)return null;if(!b||a===b)return a;
+  const n=c=>sl.filter(x=>x===c).length;return n(a)>=n(b)?a:b;
+}
+function fragValue(color,n,st){
+  const held=Math.max(0,+st.gm.held||0);if(held>=8)return 0;
+  n=Math.min(n,held>=7?1:n,8-held);const tg=gmTarget(st);let v=0;
+  for(let k=held+1;k<=held+n;k++){v+=5;
+    if(k===1||k===5)v+=color===tg?4:-1.5;else if(color===tg)v+=1}
+  return v;
+}
+function gmTips(st){
+  const o=[],held=+st.gm.held||0,nx=gmNext(st);
+  if(held>=8){const c=nx||'?';o.push(`Divine Wisdom ready${nx?` (${GOD[c]})`:''}: absorb it from the Insight Tree. ${nx?GODTIP[c]+'.':''}`)}
+  else o.push(`${held}/8 fragments.${nx?` Heading for ${GOD[nx]} (${nx}).`:''} Aiming for ${GOD[gmTarget(st)]}.`);
+  const yr={junior:1,classic:2,senior:3}[phase(st.turn)],miss=Object.keys(GOD).filter(c=>(+st.gm.lv[c]||0)<yr);
+  if(miss.length)o.push(`Year-end race bonus needs Insight Level ${yr}+: still short on ${miss.map(c=>GOD[c]).join(', ')}.`);
+  return o;
 }
 function tips(st){
   const o=[],p=phase(st.turn);
@@ -347,6 +405,7 @@ function tips(st){
   if(lack.length&&st.turn>36)o.push('Behind on: '+lack.join(', ')+'.');
   if(st.energy<50)o.push('Energy under 50: failure climbs fast. Wit training gives energy back.');
   if(MOODS.indexOf(st.mood)<3)o.push('Mood below Good: every training gives less.');
+  if(st.scenario==='gm')o.push(...gmTips(st));
   return o;
 }
 const ALIAS={speed:'speed',spd:'speed',spe:'speed',sp:'speed',stamina:'stamina',sta:'stamina',stam:'stamina',
@@ -363,7 +422,7 @@ function scoreEvent(fx,st){
 }
 
 /* ---------------- state ---------------- */
-const blankTr=()=>({on:false,gains:{speed:0,stamina:0,power:0,guts:0,wit:0,skill:0},fail:0,building:0,rainbows:0,hint:false});
+const blankTr=()=>({on:false,gains:{speed:0,stamina:0,power:0,guts:0,wit:0,skill:0},fail:0,building:0,rainbows:0,hint:false,frag:'',fragX2:false});
 function sample(){
   const t={};for(const n of STATS)t[n]=blankTr();
   Object.assign(t.speed,{on:true,gains:{speed:14,stamina:0,power:6,guts:0,wit:0,skill:3},fail:8,building:2});
@@ -391,6 +450,8 @@ $('trains').innerHTML=STATS.map(n=>`<div class="tr" id="tr_${n}">
     <label>Rainbow<input id="${n}_rainbows" data-k="trainings.${n}.rainbows" type="number" inputmode="numeric" min="0" max="6"></label>
   </div>
   <label class="h" style="margin-top:6px"><input type="checkbox" id="${n}_hint" data-k="trainings.${n}.hint">Hint “!” on a card</label>
+  <div class="gmonly gmrow"><label>Fragment<select id="${n}_frag" data-k="trainings.${n}.frag"><option value="">None</option><option value="red">Red</option><option value="blue">Blue</option><option value="yellow">Yellow</option></select></label>
+    <label class="h"><input type="checkbox" id="${n}_fragX2" data-k="trainings.${n}.fragX2">×2</label></div>
 </div>`).join('');
 $('ev').innerHTML=[0,1,2,3].map(i=>`<div class="r" id="evr${i}"><input id="ev${i}" data-k="events.${i}" placeholder="Choice ${i+1}" aria-label="Event choice ${i+1}" autocomplete="off"><span id="evs${i}"></span></div>`).join('');
 
@@ -405,8 +466,9 @@ document.addEventListener('input',e=>{const el=e.target,k=el.dataset?.k;if(!k)re
   if(k==='turn')v=Math.min(72,Math.max(1,v||1));
   setK(k,v);
   if(/\.(building|rainbows|hint)$/.test(k)&&k.startsWith('trainings.'))delete S.trainings[k.split('.')[1]].bondWeight,delete S.trainings[k.split('.')[1]].cardsText;
+  if(k==='gm.held'){S.gm.held=Math.min(8,Math.max(0,v||0));S.gm.slots=(S.gm.slots||[]).slice(0,S.gm.held)}
   if(/^trainings\.\w+\.(gains|fail)/.test(k))S.trainings[k.split('.')[1]].on=true,$(k.split('.')[1]+'_on').checked=true;
-  S.sample=false;update()});
+  S.sample=false;update();if(k==='scenario')showRegStatus()});
 $('clearTr').addEventListener('click',()=>{for(const n of STATS)S.trainings[n]=blankTr();S.sample=false;fillForm();update()});
 
 function update(){
@@ -422,13 +484,17 @@ function update(){
   $('sampleNote').style.display=S.sample?'':'none';
   renderParentResult();
   if(CARDS.length)refreshEvents();
+  document.body.classList.toggle('gm',S.scenario==='gm');
+  if(S.scenario==='gm'){const sl=S.gm.slots||[],nx=gmNext(S);
+    $('gmFrags').innerHTML='Fragments: '+[0,1,2,3,4,5,6,7].map(i=>`<span class="frag${sl[i]?' f-'+sl[i]:''}" title="Fragment ${i+1}"></span>`).join('')+
+      (nx?` → ${GOD[nx]}`:'')}
   const ev=S.events.map(t=>t.trim()?scoreEvent(parseFx(t),S):null);
   const bi=ev.reduce((b,v,i)=>v!==null&&(b<0||v>ev[b])?i:b,-1);
   ev.forEach((v,i)=>{$('evs'+i).textContent=v===null?'':(i===bi?'Best ':'')+v.toFixed(0);$('evr'+i).classList.toggle('win',i===bi&&ev.filter(x=>x!==null).length>1)});
 }
 
 /* ---------------- screenshot reading ---------------- */
-const STEPS=[['date','Date','The date text at the top, like “Classic Year Early Apr”.'],
+const BASE_STEPS=[['date','Date','The date text at the top, like “Classic Year Early Apr”.'],
  ['mood','Mood','The mood word: GREAT, GOOD, NORMAL, BAD or AWFUL.'],
  ['energy','Energy bar','The whole energy bar, left end to right end.'],
  ...STATS.map(s=>['stat_'+s,cap(s)+' value','Just the digits of your current '+s+'.']),
@@ -436,6 +502,10 @@ const STEPS=[['date','Date','The date text at the top, like “Classic Year Earl
  ['gain_skill','Skill points gain','Where the “+NN” skill points gain appears.'],
  ['fail','Failure %','The strip above the training buttons where “Failure NN%” shows. Make it wide enough to cover any selected button.'],
  ...[1,2,3,4,5,6].map(i=>['card'+i,'Support card '+i,'Card slot '+i+' on the right: the portrait and the bond bar under it. Skip slots you don’t need.'])];
+const GM_STEPS=[...STATS.map(s=>['gm_icon_'+s,'Grandmasters: '+cap(s)+' fragment icon','The fragment icon on the top left of the '+cap(s)+' training button, with its “x2” mark if it has one.']),
+  ...[1,2,3,4,5,6,7,8].map(i=>['gm_frag'+i,'Grandmasters: fragment '+i,'Fragment slot '+i+' in the inventory on the middle left, in the order they fill.'])];
+let STEPS=BASE_STEPS;
+const setSteps=()=>STEPS=S?.scenario==='gm'?[...BASE_STEPS,...GM_STEPS]:BASE_STEPS;
 
 function regionCanvas(img,f,scaleTo){
   const W=img.naturalWidth||img.width,H=img.naturalHeight||img.height;
@@ -521,7 +591,7 @@ async function getWorker(onProg){
   return worker;
 }
 async function ocr(w,c,kind){
-  const wl={num:'0123456789',gain:'0123456789+'}[kind]||'';
+  const wl={num:'0123456789',gain:'0123456789+',x2:'x2X×'}[kind]||'';
   await w.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:wl});
   const {data}=await w.recognize(c);return (data.text||'').trim();
 }
@@ -539,7 +609,26 @@ async function readShot(w,img,first){
   for(const s of [...STATS,'skill'])r.gains[s]=parseGain(await t('gain_'+s,'gain'));
   r.fail=parseFail(await t('fail','text'));
   for(let i=1;i<=6;i++)if(REG['card'+i]){const c=readCard(regionCanvas(img,REG['card'+i]));if(c.present)r.cards.push(c)}
+  if(S.scenario==='gm'){r.gm={icons:{},slots:[]};
+    for(const s of STATS)if(REG['gm_icon_'+s]){const c=regionCanvas(img,REG['gm_icon_'+s]);const col=fragColor(c);
+      let x2=false;if(col){const tx=await ocr(w,binarize(dropColour(regionCanvas(img,REG['gm_icon_'+s],64))),'x2');x2=/2/.test(tx);r.raw['gm_icon_'+s]=col+(x2?' x2':'')}
+      else r.raw['gm_icon_'+s]='none';r.gm.icons[s]={col,x2}}
+    if(first&&REG.gm_frag1){for(let i=1;i<=8;i++){const c=REG['gm_frag'+i]?fragColor(regionCanvas(img,REG['gm_frag'+i])):'';r.gm.slots.push(c||'')}
+      r.raw.gm_frags=r.gm.slots.map(c=>c||'-').join(' ')}}
   r.training=inferTraining(r.gains);return r;
+}
+/* Fragment colour from its icon: the main saturated hue, or '' if none. */
+/* Paint the coloured fragment itself white so only the dark "x2" text is left for OCR. */
+function dropColour(c){
+  const x=c.getContext('2d',{willReadFrequently:true}),im=x.getImageData(0,0,c.width,c.height),d=im.data;
+  for(let i=0;i<d.length;i+=4){const [,sa,v]=hsv(d[i],d[i+1],d[i+2]);if(sa>.3&&v>.3)d[i]=d[i+1]=d[i+2]=255}
+  x.putImageData(im,0,0);return c;
+}
+function fragColor(c){
+  const x=c.getContext('2d',{willReadFrequently:true}),d=x.getImageData(0,0,c.width,c.height).data;let red=0,yel=0,blu=0;const n=d.length/4;
+  for(let i=0;i<d.length;i+=4){const [h,sa,v]=hsv(d[i],d[i+1],d[i+2]);if(sa<.45||v<.4)continue;
+    if(h<15||h>340)red++;else if(h>=40&&h<=65)yel++;else if(h>=190&&h<=250)blu++}
+  const m=Math.max(red,yel,blu);if(m/n<.08)return '';return m===red?'red':m===yel?'yellow':'blue';
 }
 /* Screen recordings: step through the video and keep one frame each time the
    gain numbers change and then hold still (a new training was tapped). */
@@ -585,7 +674,7 @@ async function firstImage(file){
 function setStatus(t,bad){$('status').textContent=t;$('status').classList.toggle('bad',!!bad)}
 function prog(f){$('prog').style.display=f===null?'none':'block';$('prog').firstChild.style.width=((f||0)*100)+'%'}
 const regCount=()=>Object.keys(REG).length;
-function showRegStatus(){setStatus(regCount()?`Boxes set up (${regCount()} of ${STEPS.length}). Add a recording or screenshots to read them.`:'Boxes not set up yet. Add a training screenshot or recording, then tap “Set up boxes”.')}
+function showRegStatus(){setSteps();setStatus(regCount()?`Boxes set up (${regCount()} of ${STEPS.length}). Add a recording or screenshots to read them.`:'Boxes not set up yet. Add a training screenshot or recording, then tap “Set up boxes”.')}
 
 let lastFiles=[];
 $('shots').addEventListener('change',async e=>{
@@ -623,7 +712,7 @@ let step=0,cur=null,zoom=1,drawMode=true,drag=null;
 const pic=$('pic'),view=$('view');
 function openSetup(file){
   if(!file){setStatus('Add a Training screen screenshot first. Setup opens with it.',true);$('shots').click();return}
-  firstImage(file).then(src=>{$('picImg').src=src;step=0;cur=REG[STEPS[0][0]]||null;
+  setSteps();firstImage(file).then(src=>{$('picImg').src=src;step=0;cur=REG[STEPS[0][0]]||null;
     $('setup').classList.add('open');document.body.style.overflow='hidden';layout();showStep()})
     .catch(err=>setStatus('Couldn’t open that file: '+err.message,true));
 }
@@ -765,6 +854,11 @@ function applyReads(quiet){
     Object.assign(tr,{on:true,gains:r.gains,fail:r.fail??0,building:build,rainbows:rain,hint:r.cards.some(c=>c.hint),
       bondWeight:+weight.toFixed(2),hintFrom:hintFrom.join(', '),cardsText:names.length?'Cards: '+names.join(', '):'No cards'});
     seen.add(cap(r.training))}
+  if(S.scenario==='gm'){
+    const icons={};for(const r of lastReads)for(const [k,v] of Object.entries(r.gm?.icons||{}))if(v.col)icons[k]=v;
+    for(const n of STATS)if(icons[n]){const tr=S.trainings[n];tr.frag=icons[n].col;tr.fragX2=icons[n].x2||(n!=='wit'&&+tr.rainbows>0)}
+    const sl=lastReads.find(r=>r.gm?.slots?.length)?.gm.slots;
+    if(sl){S.gm.slots=sl;S.gm.held=sl.filter(Boolean).length}}
   renderUnknown(unknown);fillForm();update();return seen;
 }
 function renderUnknown(list){
@@ -878,6 +972,7 @@ document.addEventListener('input',e=>{if(e.target.dataset?.k?.startsWith('parent
 function start(d){
   S=d?.S||store.get('uma-state')||sample();
   const base=sample();S.flags={...base.flags,...S.flags};S.events=S.events||base.events;S.parents=S.parents||sampleParents();S.deck={server:'global',cards:[],sigs:{},...S.deck};
+  S.scenario=S.scenario||'ura';S.gm={held:0,slots:[],target:'auto',...S.gm,lv:{red:0,blue:0,yellow:0,...S.gm?.lv}};
   renderCands();
   for(const n of STATS)S.trainings[n]={...blankTr(),...S.trainings?.[n]};
   fillForm();update();showRegStatus();loadCards();
