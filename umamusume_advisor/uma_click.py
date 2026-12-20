@@ -1,6 +1,8 @@
 """
 Click through the trainings for you (Windows only, off unless you turn it on).
 
+On the career's main screen it first clicks Training (once a turn) to open it.
+
 In the game, clicking a training that isn't selected only selects it (shows its
 gains); clicking the selected one starts it. So this never clicks the training
 that is already selected, and it checks the screen before and after every click:
@@ -63,6 +65,43 @@ def button_point(cfg: dict, stat: str) -> tuple[int, int] | None:
     gx, gy, gw, gh = cfg["game"]
     return (round(gx + lay["buttons"][stat] * gw),
             round(gy + (lay["button_y"] + .4 * lay["button_h"]) * gh))
+
+
+MENU_WORDS = {"rest", "skills", "races", "recreation", "infirmary"}
+
+
+def find_main_menu(img) -> tuple[float, float] | None:
+    """On the career's main screen (Rest, Training, Skills, Infirmary, Recreation,
+    Races), where its Training button is, in the image. None anywhere else."""
+    import uma_textread as tr
+    items = tr.read_all_text(img)
+    words = {tr._letters(it["t"]): it for it in items if it["t"].strip().isalpha()}
+    if "failure" in words or "rest" not in words or len(MENU_WORDS & set(words)) < 3:
+        return None
+    # The button's label is the word alone, on the same row as Rest and Skills
+    # (not "training." in what the trainee says).
+    rest = words["rest"]
+    labels = [it for it in items if it["t"].strip().lower() == "training"
+              and abs(it["yc"] - rest["yc"]) < 2 * rest["h"]]
+    if not labels:
+        return None
+    t = labels[0]
+    return t["xc"], t["yc"]
+
+
+def open_training(cfg, img, stop, log=print) -> str:
+    """Click the main screen's Training button. Returns a note ('' = not the main screen)."""
+    pt = find_main_menu(img)
+    if not pt:
+        return ""
+    if not mouse_still():
+        return "Didn't open Training: the mouse is moving."
+    gx, gy, gw, gh = cfg["game"]
+    sx, sy = img.size
+    log("Opening Training…")
+    click(gx + pt[0] * gw / sx, gy + pt[1] * gh / sy)
+    stop.wait(1.0)
+    return "Opened Training."
 
 
 def mouse_still(seconds: float = 0.6) -> bool:

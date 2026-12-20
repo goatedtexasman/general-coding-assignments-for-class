@@ -26,6 +26,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
@@ -100,7 +101,7 @@ class App:
     def __init__(self, root: tk.Tk):
         self.root = root
         root.title("Umamusume advisor")
-        root.minsize(560, 640)
+        root.minsize(480, 420)
         st = load_settings()
         self.sess = scr.Session(st.get("distance", "medium"), st.get("scenario", "ura"))
         self.sess.gm["lv"].update(st.get("gm_lv", {}))
@@ -115,6 +116,8 @@ class App:
         self.click_tries = 0             # attempts this turn (retried if the mouse was busy)
         self.click_now = False           # "Click through now" pressed
         self.click_wait_note = ""
+        self.done_here = self.opened_here = None   # stats/energy/mood when last clicked/opened
+        self.menu_checked = 0.0
         self.shown_unknown = None
         self.thumbs = []
         self.stop = threading.Event()
@@ -126,6 +129,10 @@ class App:
         if UPDATE_NOTE:
             self.set_status(UPDATE_NOTE)
         self.root.after(250, self.poll)
+        # Fix the window's size once laid out, so new text scrolls or wraps instead of
+        # making the window grow. You can still resize it yourself.
+        root.update_idletasks()
+        root.geometry(f"{max(600, root.winfo_reqwidth())}x{min(820, root.winfo_reqheight())}")
         if self.auto_start.get() and os.path.exists(scr.CONFIG_FILE):
             self.root.after(1000, self.toggle)
         root.protocol("WM_DELETE_WINDOW", self.quit)
@@ -175,8 +182,15 @@ class App:
         ver = uma_update.installed_version()
         ttk.Label(foot, text=f"version {ver[:7]}" if ver else "", foreground="#888").pack(side="right", padx=6)
 
-        self.status = ttk.Label(self.root, foreground="#555", wraplength=540)
-        self.status.pack(fill="x", **pad)
+        # A small log you can scroll back through, instead of a line that grows.
+        logf = ttk.Frame(self.root)
+        logf.pack(fill="x", **pad)
+        self.status = tk.Text(logf, height=3, wrap="word", font=("Segoe UI", 9),
+                              foreground="#555", relief="flat", background=self.root.cget("bg"))
+        sb = ttk.Scrollbar(logf, command=self.status.yview)
+        self.status.config(yscrollcommand=sb.set, state="disabled")
+        sb.pack(side="right", fill="y")
+        self.status.pack(fill="x", expand=True)
 
         best = tk.Frame(self.root, bg="#1f7a4d")
         best.pack(fill="x", padx=8, pady=6)
@@ -684,10 +698,23 @@ class App:
                 self.message = text
                 self.dirty.set()
                 click_log(text)
+        here = (tuple(sorted(self.sess.base["stats"].items())), self.sess.base["energy"],
+                self.sess.base["mood"])
         if not reading.get("training"):
+            # On the main screen, open Training once a turn. A turn is told apart by your
+            # stats, energy and mood (the date there scrolls and is often cut off).
+            if here != self.done_here and here != self.opened_here and \
+                    time.time() - self.menu_checked > 2.5:
+                self.menu_checked = time.time()
+                note = uma_click.open_training(cfg, scr.grab_game(cfg), self.stop,
+                                               lambda t: wait_note(t))
+                if note:
+                    if note.startswith("Opened"):
+                        self.opened_here = here
+                    wait_note(note)
+                    return
             if self.click_now or self.clicked_turn is None:
-                wait_note("Auto-click is waiting for the Training screen (with a training "
-                          "selected, so its Failure bubble shows).")
+                wait_note("Auto-click is waiting for the main screen or the Training screen.")
             return
         turn = (self.sess.turn, tuple(sorted(self.sess.base["stats"].items())))
         if turn != self.clicked_turn:
@@ -698,6 +725,7 @@ class App:
         self.click_tries += 1
         self.click_wait_note = ""
         note = self.click_through(cfg)
+        self.done_here = here
         if note.startswith(("Didn't click", "Stopped clicking: the training screen")):
             self.stop.wait(2)        # a passing reason (mouse in use, screen changing): retry
         else:
@@ -873,7 +901,17 @@ class App:
 
     # ---------------------------------------------------------------- display
     def set_status(self, text):
-        self.status.config(text=text)
+        if not text or text == getattr(self, "last_status", None):
+            return
+        self.last_status = text
+        self.status.config(state="normal")
+        if self.status.index("end-1c") != "1.0":
+            self.status.insert("end", "\n")
+        self.status.insert("end", time.strftime("%H:%M  ") + text)
+        if int(self.status.index("end-1c").split(".")[0]) > 300:     # keep the last 300 lines
+            self.status.delete("1.0", "50.0")
+        self.status.config(state="disabled")
+        self.status.see("end")
 
     def poll(self):
         if getattr(self, "cards_note", None):
