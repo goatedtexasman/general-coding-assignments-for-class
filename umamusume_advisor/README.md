@@ -44,15 +44,15 @@ It only reads the screen; it never clicks anything in the game.
    ```
    pip install -r requirements.txt
    ```
-2. Calibrate (once, and again if you change the game's window size or position).
-   Open the game's **Training** screen, then run:
+2. Find the boxes (once). Open the game's **Training** screen, tap one training so
+   its `+NN` gains show, then run:
    ```
-   python uma_screen.py calibrate
+   python uma_screen.py autosetup
    ```
-   After 5 seconds it takes a screenshot and opens a window. Drag a box around
-   each thing it asks for and press **Enter**. Press **S** to skip one. Draw the
-   whole game area first, then the date, mood, energy bar, the 5 stat numbers, where
-   the `+NN` gains appear, skill points, the "Failure %" area and the support card slots.
+   It reads every word on the screen and places the boxes from them, then lists
+   anything it couldn't find. To draw boxes by hand instead (or if it fails), run
+   `python uma_screen.py calibrate`: after 5 seconds it takes a screenshot and opens
+   a window. Drag a box around each thing it asks for and press **Enter**; **S** skips one.
 3. Check it reads correctly:
    ```
    python uma_screen.py debug
