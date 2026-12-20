@@ -15,14 +15,21 @@ In the window:
 
 1. Pick your **Distance** and **Scenario**.
 2. In the game, open **Training** and tap one training so its `+NN` gains show.
-   Press **Start**. The first time, it finds the boxes by itself: it reads every word
-   on the screen ("Classic Year", "Energy", "Speed", "+14", "Failure 8%"...) and places
-   the boxes from them. On Windows it finds the game window and follows it if you move it.
-   Keep the advisor window beside the game, not on top of it.
-   - **Find boxes** does this again any time (e.g. after changing the game's window size
+   Press **Start**. The first time, it learns the screen by itself; nothing to draw.
+   On Windows it finds the game window and follows it if you move it. Keep the advisor
+   window beside the game, not on top of it.
+
+   How it reads (tuned on real Global screenshots, see `test_screens/`): it reads all
+   the words on the training screen and takes each value from where it sits. The numbers
+   under "Speed Stamina Power Guts Wit" are your stats, every "+NN" above them is a gain
+   (Grandmasters' red bonus bubbles are added in), the "NN%" under "Failure" is the
+   failure rate, and where that bubble is tells which training is selected. The energy
+   bar, the support cards' bond bars, and Grandmasters' fragment gems and 8 fragment
+   slots are read by colour. The faded preview in the slots shows what the selected
+   training adds: 2 previews = x2.
+   - **Find boxes** learns it again any time (e.g. after changing the game's window size
      a lot, or if reads look wrong).
-   - Anything it can't find (and the Grandmasters fragment boxes, which it never finds),
-     it offers to let you draw by hand. **Draw boxes…** lets you redraw just one box, or all.
+   - **Draw boxes…** is the old way, drawing a box over each value by hand.
 3. **Start**, then tap each training in the game. The green bar shows the best choice;
    the *Advice* tab ranks every option with reasons and tips.
 4. Tick the boxes in **This turn** (race available, bad status, ...). For Grandmasters,
@@ -171,14 +178,17 @@ does, and warn before a year-end race when an Insight Level is below the year
 number. Gains shown on screen already include fragment and crystal bonuses, so
 they are not added again.
 
-**On PC** (`uma_screen.py`): run `calibrate` again and draw the 13 boxes marked
-*GRANDMASTERS ONLY* (they are at the end; press S to skip them if you don't play
-Grandmasters). Then:
+**On PC**: nothing extra to set up. **Find boxes** (or `python uma_screen.py autosetup`)
+finds the fragment slots under the word "Fragments" and the gems on the buttons by
+itself. Pick Grandmasters as the scenario, or in the terminal:
 
 ```
 python uma_screen.py watch --distance medium --scenario gm
-python uma_screen.py debug          # check what the gm_icon_* and gm_frag* boxes read
+python uma_screen.py debug          # show everything it read
 ```
+
+The selected training's gem is hidden under the Failure bubble, so its colour comes
+from the other screenshots that turn, or from the faded preview in the fragment slots.
 
 While it watches, type these in the terminal:
 

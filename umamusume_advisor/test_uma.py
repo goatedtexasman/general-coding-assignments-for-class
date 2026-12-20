@@ -203,67 +203,70 @@ class ScreenReadTests(unittest.TestCase):
         scr.render(sess, clear=False)
 
 
-def fake_training_screen():
-    """A desktop with a game window showing a training screen. The stat words
-    also appear on the training buttons, like in the real game."""
-    img = Image.new("RGB", (1600, 1000), (35, 40, 50))
-    d = ImageDraw.Draw(img)
-    gx, gy = 450, 30
-    d.rectangle((gx, gy, gx + 700, gy + 950), fill=(248, 244, 236))
-    f, fs, fb = _font(26), _font(22), _font(30)
-
-    def put(x, y, t, c=(80, 60, 40), ft=f):
-        d.text((gx + x, gy + y), t, font=ft, fill=c)
-
-    put(20, 20, "Classic Year Late Apr")
-    put(20, 80, "Energy", ft=fs)
-    d.rectangle((gx + 120, gy + 82, gx + 500, gy + 104), fill=(205, 205, 205))
-    d.rectangle((gx + 120, gy + 82, gx + 356, gy + 104), fill=(60, 150, 240))
-    put(530, 78, "GOOD", (240, 120, 40), fb)
-    names = ["Speed", "Stamina", "Power", "Guts", "Wit"]
-    for i, (n, v) in enumerate(zip(names, ["523", "381", "410", "220", "305"])):
-        x = 30 + i * 110
-        if n in ("Speed", "Power"):
-            put(x + 20, 560, "+14" if n == "Speed" else "+6", (240, 110, 20))
-        put(x, 600, n, (90, 90, 90), fs)
-        put(x + 10, 636, v)
-        bx = 30 + i * 125
-        d.ellipse((gx + bx, gy + 800, gx + bx + 105, gy + 905), fill=(120, 170, 230))
-        put(bx + 12, 912, n, (60, 60, 60), _font(18))
-    put(580, 600, "Skill Pts", (90, 90, 90), fs)
-    put(600, 636, "245")
-    put(600, 560, "+3", (240, 110, 20))
-    put(40, 760, "Failure 8%", (40, 120, 220), fs)
-    for i, (bar, hint) in enumerate([((245, 150, 30), True), ((70, 130, 240), False),
-                                     ((60, 200, 90), False)]):
-        x, y = 600, 140 + i * 120
-        d.rectangle((gx + x, gy + y, gx + x + 80, gy + y + 85), fill=(185, 170, 200))
-        d.rectangle((gx + x + 2, gy + y + 92, gx + x + 78, gy + y + 104), fill=bar)
-        if hint:
-            d.ellipse((gx + x, gy + y, gx + x + 20, gy + y + 20), fill=(230, 30, 30))
-    return img
+SCREENS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "test_screens")
+# Real Global screenshots (Grandmasters, Junior Year Late Oct, same turn, each
+# training tapped in turn) and what is really on them, checked by eye.
+REAL = {
+    "speed":   {"gains": {"speed": 30, "power": 9, "skill": 8}, "cards": [False, False], "preview": 1},
+    "stamina": {"gains": {"stamina": 30, "guts": 14, "skill": 9}, "cards": [False, True], "preview": 2},
+    "power":   {"gains": {"stamina": 11, "power": 12, "skill": 6}, "cards": [], "preview": 1},
+    "guts":    {"gains": {"speed": 12, "power": 4, "guts": 12, "skill": 6}, "cards": [False], "preview": 1},
+    "wit":     {"gains": {"speed": 13, "wit": 18, "skill": 11}, "cards": [True], "preview": 2},
+}
+GEMS = {"speed": "blue", "stamina": "yellow", "power": "red", "guts": "blue", "wit": "yellow"}
 
 
 @unittest.skipUnless(HAVE_OCR, "rapidocr not installed")
-class AutoSetupTests(unittest.TestCase):
-    def test_finds_boxes_without_drawing(self):
-        import uma_autosetup as auto
-        img = fake_training_screen()
-        regions, notes = auto.locate(img)
-        self.assertEqual(notes, [])
-        cfg = {"game": [0, 0, img.width, img.height], "regions": regions,
-               "tuning": dict(scr.DEFAULT_TUNING)}
-        r = scr.read_screen(img, cfg)
-        self.assertEqual(r["turn"], 32)
-        self.assertEqual(r["mood"], "good")
-        self.assertAlmostEqual(r["energy"], 62, delta=3)
-        self.assertEqual(r["stats"], {"speed": 523, "stamina": 381, "power": 410,
-                                      "guts": 220, "wit": 305})
-        self.assertEqual(r["gains"], {"speed": 14, "stamina": 0, "power": 6,
-                                      "guts": 0, "wit": 0, "skill": 3})
-        self.assertEqual(r["fail"], 8)
-        self.assertEqual([(c["bonded"], c["hint"]) for c in r["cards"]],
-                         [(True, True), (False, False), (False, False)])
+class RealScreenTests(unittest.TestCase):
+    """Find boxes on one real screenshot, then read all five with what it learned."""
+
+    @classmethod
+    def setUpClass(cls):
+        import uma_textread as tr
+        cls.tr = tr
+        cls.layout, cls.notes = tr.learn_layout(Image.open(os.path.join(SCREENS, "gm_speed.png")))
+        cls.reads = {n: tr.read_text(Image.open(os.path.join(SCREENS, f"gm_{n}.png")), cls.layout)
+                     for n in REAL}
+
+    def test_layout_found(self):
+        self.assertIsNotNone(self.layout)
+        for k in ("energy", "frags", "cards", "buttons"):
+            self.assertIn(k, self.layout)
+
+    def test_every_screen(self):
+        for name, want in REAL.items():
+            with self.subTest(training=name):
+                r = self.reads[name]
+                self.assertEqual(r["turn"], 20)                 # Junior Year Late Oct
+                self.assertEqual(r["mood"], "great")
+                self.assertEqual(r["stats"], {"speed": 258, "stamina": 302, "power": 196,
+                                              "guts": 226, "wit": 271})
+                self.assertEqual({k: v for k, v in r["gains"].items() if v}, want["gains"])
+                self.assertEqual(r["fail"], 0)
+                self.assertEqual(r["training"], name)
+                self.assertEqual([c["bonded"] for c in r["cards"]], want["cards"])
+                gm = r["gm"]
+                self.assertEqual(gm["slots"], ["yellow", "yellow", "yellow", "red", "blue", "blue", "", ""])
+                self.assertEqual(gm["preview"]["count"], want["preview"])
+                for s, icon in gm["icons"].items():   # visible gems; the selected one may be hidden
+                    if icon["colour"]:
+                        self.assertEqual(icon["colour"], GEMS[s], s)
+
+    def test_energy(self):
+        self.assertAlmostEqual(self.reads["speed"]["energy"], 54, delta=6)
+
+    def test_session_fills_in_fragments(self):
+        sess = scr.Session("medium", "gm")
+        for name in REAL:
+            sess.update(self.reads[name])
+        st = sess.state()
+        self.assertEqual(st.gm["held"], 6)
+        got = {t.name: (t.frag, t.frag_x2) for t in st.trainings}
+        self.assertEqual(got, {"speed": ("blue", False), "stamina": ("yellow", True),
+                               "power": ("red", False), "guts": ("blue", False),
+                               "wit": ("yellow", True)})
+        self.assertEqual({t.name: t.cards_building for t in st.trainings},
+                         {"speed": 2, "stamina": 1, "power": 0, "guts": 1, "wit": 0})
 
 
 if __name__ == "__main__":

@@ -215,7 +215,9 @@ def parse_turn(text: str):
         return adv.TOTAL_TURNS
     else:
         return None
-    month = next((i for i, m in enumerate(MONTHS) if m in t), None)
+    # Look for the month after the year word, so "Junior" isn't read as "Jun".
+    t = re.sub(r"junior|classic|senior|year", " ", t)
+    month = next((i for i, m in enumerate(MONTHS) if re.search(r"\b" + m, t)), None)
     if month is None:
         return year * 24 + 1
     half = 1 if "late" in t else 0
@@ -375,7 +377,11 @@ def read_gm(game: Image.Image, reg: dict, raw: dict | None) -> dict:
 # --------------------------------------------------------------------------- #
 
 def read_screen(game: Image.Image, cfg: dict, raw: dict | None = None) -> dict:
-    """Read every calibrated region. Missing regions are simply skipped."""
+    """Read every calibrated region. Missing regions are simply skipped.
+    If Find boxes learned the screen's layout, read it by its words instead."""
+    if cfg.get("layout"):
+        import uma_textread
+        return uma_textread.read_text(game, cfg["layout"], raw)
     reg = cfg["regions"]
     tun = cfg["tuning"]
     out: dict = {"stats": {}, "gains": {}, "cards": []}
@@ -559,6 +565,7 @@ class Session:
         self.turn = None
         self.base = {"energy": 100, "mood": "normal", "stats": {s: 100 for s in STATS}}
         self.trainings: dict = {}
+        self.icons: dict = {}       # Grandmasters: gem colours seen on each button this turn
         self.flags = {"condition": False, "race": False, "goal": False, "summer": False}
         self.lock = threading.Lock()
 
@@ -568,7 +575,7 @@ class Session:
         with self.lock:
             turn = reading.get("turn")
             if turn and turn != self.turn:
-                self.turn, self.trainings = turn, {}
+                self.turn, self.trainings, self.icons = turn, {}, {}
                 self.flags.update(goal=False, race=False)
                 changed = True
             for key in ("energy", "mood"):
@@ -601,8 +608,7 @@ class Session:
                     hint=any(c["hint"] for c in reading["cards"]),
                 )
                 if gm:
-                    icon = gm["icons"].get(name, {})
-                    t.frag, t.frag_x2 = icon.get("colour", ""), icon.get("x2", False)
+                    t.frag, t.frag_x2 = self._fragment_for(name, gm)
                 old = self.trainings.get(name)
                 if old is None or (old.gains, old.fail, old.cards_building, old.hint, old.frag,
                                    old.frag_x2) != \
@@ -610,6 +616,25 @@ class Session:
                     self.trainings[name] = t
                     changed = True
         return changed
+
+    def _fragment_for(self, name: str, gm: dict) -> tuple[str, bool]:
+        """Fragment colour and x2 for the selected training. Its own gem is often
+        hidden under the Failure bubble, so use what the other screenshots this
+        turn showed for that button; the faded preview in the fragment slots
+        shows the colour too, and 2 previews = x2."""
+        for s, icon in gm.get("icons", {}).items():
+            if icon.get("colour"):
+                seen = self.icons.setdefault(s, {})
+                seen[icon["colour"]] = seen.get(icon["colour"], 0) + 1
+        seen = self.icons.get(name, {})
+        colour = max(seen, key=seen.get) if seen else ""
+        preview = gm.get("preview") or {}
+        if not colour:
+            colour = preview.get("colour", "") or gm.get("icons", {}).get(name, {}).get("colour", "")
+        x2 = gm.get("icons", {}).get(name, {}).get("x2", False)
+        if preview.get("count"):
+            x2 = preview["count"] >= 2
+        return colour, x2
 
     def state(self) -> adv.TurnState:
         with self.lock:
@@ -785,12 +810,16 @@ def debug_report(game: Image.Image, cfg: dict) -> str:
         crop(game, frac).save(os.path.join(DEBUG_DIR, f"{name}.png"))
     raw: dict = {}
     reading = read_screen(game, cfg, raw)
-    lines = ["Raw reads per box:"]
+    lines = ["Text it found:" if cfg.get("layout") else "Raw reads per box:"]
     for name, val in raw.items():
         lines.append(f"  {name:12s} {val!r}")
     lines.append("\nUnderstood as:")
     for k in ("turn", "mood", "energy", "stats", "gains", "fail", "training"):
         lines.append(f"  {k:9s} {reading.get(k)}")
+    if cfg.get("layout") and "gm" in reading:
+        p = reading["gm"].get("preview", {})
+        lines.append(f"  preview   {p.get('count', 0)} faded slot(s) {p.get('colour', '')}"
+                     " (what the selected training adds; 2 = x2)")
     lines.append(f"  cards     {len(reading['cards'])} present, "
                  f"{sum(not c['bonded'] for c in reading['cards'])} not orange yet, "
                  f"hint={any(c['hint'] for c in reading['cards'])}")

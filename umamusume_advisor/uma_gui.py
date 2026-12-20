@@ -297,6 +297,8 @@ class App:
 
     def missing_boxes(self, cfg) -> list[str]:
         """Boxes the advice needs that aren't set yet."""
+        if cfg.get("layout"):
+            return []          # read by its words: nothing to draw
         reg = cfg.get("regions", {})
         need = ["date", "mood", "energy", "fail", "gain_skill"] + \
             [f"{k}_{s}" for k in ("stat", "gain") for s in adv.STATS]
@@ -358,6 +360,10 @@ class App:
             self.find_boxes(then_start=True)
             return
         cfg = scr.load_config()
+        if cfg.get("auto") and not cfg.get("layout"):
+            # Made by an older version's box finder: learn the screen the new way.
+            self.find_boxes(then_start=True)
+            return
         self.stop.clear()
         self.thread = threading.Thread(target=self.watch, args=(cfg,), daemon=True)
         self.thread.start()
