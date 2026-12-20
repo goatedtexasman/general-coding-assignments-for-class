@@ -33,6 +33,12 @@ In the window:
 **Read a screenshot…** reads a saved image instead of the live screen. **New turn**
 clears the trainings seen. Your distance, scenario and Insight Levels are remembered.
 
+**Updates are automatic.** Each time the window opens, it checks GitHub for a newer
+version. If there is one, it downloads it, replaces the program files and reopens
+itself. Your boxes and settings are kept. Untick *Update automatically when it opens*
+to stop this; **Check for updates** checks on demand. In the terminal:
+`python uma_update.py`. (A git clone is never overwritten: use `git pull` there.)
+
 The terminal commands below still work if you prefer them.
 
 ## Screen reader (no typing)

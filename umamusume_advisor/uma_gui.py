@@ -42,7 +42,7 @@ def startup_update() -> str:
     except (OSError, ValueError):
         pass
     res = uma_update.update(timeout=4)
-    if res["status"] == "updated":
+    if res["status"] == "updated" and res["changed"]:
         env = dict(os.environ, UMA_JUST_UPDATED=res["message"])
         subprocess.Popen([sys.executable, os.path.abspath(__file__)] + sys.argv[1:],
                          cwd=uma_update.HERE, env=env)
